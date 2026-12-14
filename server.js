@@ -460,7 +460,8 @@ app.post('/api/enter', wrap(async (req, res) => {
 // Current session (page reload)
 app.get('/api/me', wrap(async (req, res) => {
   const h = await sessionHandle(req);
-  if (!h || !(await getPlayer(h))) return res.status(401).json({ error: 'Not signed in' });
+  // 200 with signed_in:false (not 401) so a first visit / logged-out load does not log a console error
+  if (!h || !(await getPlayer(h))) return res.json({ signed_in: false });
   await db.query('UPDATE players SET last_seen=now() WHERE handle=$1', [h]);
   const daily = await dailyCheckin(h);
   res.json({ profile: await profile(h), daily, status: await spinStatus(h), prices: await prices(), payment_links: await getSetting('payment_links', '') });

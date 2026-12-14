@@ -460,6 +460,7 @@
     if (q.get('error') && errs[q.get('error')]) setErr('enterErr', errs[q.get('error')]);
     try {
       const me = await api('/api/me');
+      if (me.signed_in === false || !me.profile) throw new Error('Not signed in');
       S.status = me.status; S.prices = me.prices; S.paymentLinks = me.payment_links || '';
       applyProfile(me.profile);
       await loadWheels();
