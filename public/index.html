@@ -4,47 +4,145 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Doxxss0's Wheel</title>
-<meta name="description" content="Spin Doxxss0's Wheel. Accept your fate.">
+<meta name="theme-color" content="#0D0E11">
+<title>Dox's Wheel</title>
+<meta name="description" content="Spin Dox's wheel. Accept your fate.">
+<!--OG-->
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="wrap">
-  <h1>Doxxss0's Wheel</h1>
-  <p class="sub">Spin the Wheel. Accept your fate.</p>
-
-  <noscript><div class="noscript">This game needs JavaScript. Please enable JavaScript, or open this page in Safari or Chrome (not inside another app's built-in browser).</div></noscript>
-  <section id="landing" class="panel">
-    <p style="text-align:center;margin-top:0">One spin a day. Whatever the wheel decides, you obey. Free to play.</p>
-    <form id="enterForm" novalidate>
-      <label for="handle">Your X handle *</label>
-      <input id="handle" type="text" placeholder="@yourhandle" autocomplete="off" autocapitalize="none" required>
-      <label for="telegram">Your Telegram (optional)</label>
-      <input id="telegram" type="text" placeholder="@yourtelegram" autocomplete="off" autocapitalize="none">
-      <label class="check"><input id="adult" type="checkbox"> <span>I confirm I am 18 years or older and I consent to play.</span></label>
-      <button type="submit" class="red" id="enterBtn">ENTER</button>
-      <div class="err" id="enterErr"></div>
-    </form>
-  </section>
-
-  <section id="game" class="hidden">
-    <div class="who" id="who"></div>
-    <div class="wheelbox">
-      <div class="pointer"></div>
-      <canvas id="wheel" width="760" height="760"></canvas>
+<div class="app">
+  <header class="top">
+    <div class="logo"><b>DOX</b><i></i></div>
+    <div class="chips hidden" id="hdrChips">
+      <span class="chip rank" id="hdrRank">Pig</span>
+      <span class="chip"><span class="dot"></span><span id="hdrCoins">0</span></span>
     </div>
-    <button id="spinBtn" class="red">SPIN</button>
-    <div class="err" id="spinMsg"></div>
+  </header>
 
-    <div class="result" id="result">
-      <h2 id="rTitle"></h2>
-      <div class="desc" id="rDesc"></div>
+  <div class="toast" id="toast"></div>
+
+  <!-- LANDING -->
+  <main class="view" id="landing">
+    <noscript><div class="noscript">This game needs JavaScript. Please enable JavaScript, or open this page in Safari or Chrome.</div></noscript>
+    <div class="hero">
+      <div class="logo big"><b>DOX</b><i></i></div>
+      <div class="tag">Spin the wheel. Accept your fate.</div>
+      <p>One free spin a day. Every spin earns coins. Climb the ranks, unlock harder wheels.</p>
+    </div>
+    <div class="card land-card">
+      <div id="xLoginWrap" class="hidden">
+        <a class="btn light" id="xLogin" href="#">Sign in with X</a>
+        <div class="eyebrow" style="text-align:center;margin:14px 0 0">or enter your handle</div>
+      </div>
+      <form id="enterForm" novalidate>
+        <label class="lbl" for="handle">Your X handle</label>
+        <input id="handle" type="text" placeholder="@yourhandle" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+        <label class="lbl" for="telegram">Telegram <span style="text-transform:none;letter-spacing:0">(optional)</span></label>
+        <input id="telegram" type="text" placeholder="@yourtelegram" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+        <label class="check"><input id="adult" type="checkbox"> <span>I am 18 or older and I consent to play.</span></label>
+        <button type="submit" class="btn primary" id="enterBtn">Enter</button>
+        <div class="err" id="enterErr"></div>
+      </form>
+    </div>
+    <div class="fine">18+ only. Consensual play. Challenges are voluntary.<br><a href="/leaderboard" id="landLb">Leaderboard</a> &middot; <a href="https://x.com/Doxxss0" target="_blank" rel="noopener">@Doxxss0</a></div>
+  </main>
+
+  <!-- WHEEL -->
+  <main class="view hidden" id="view-wheel">
+    <div class="wheels" id="wheelTabs"></div>
+    <div class="stage">
+      <div class="wheelbox">
+        <svg class="pointer" viewBox="0 0 18 22"><path d="M9 22 L1 4 Q0 0 4 0 L14 0 Q18 0 17 4 Z" fill="#F4F5F7"/></svg>
+        <canvas id="wheel" width="760" height="760"></canvas>
+      </div>
+    </div>
+    <div class="status-line" id="spinMsg"></div>
+    <button class="btn primary" id="spinBtn">Spin</button>
+  </main>
+
+  <!-- LEADERBOARD -->
+  <main class="view hidden" id="view-board">
+    <span class="eyebrow">Leaderboard</span>
+    <h2 class="title">Most devoted</h2>
+    <p class="muted small" style="margin:0 0 14px">Ranked by rank, then coins earned.</p>
+    <div class="list" id="boardList"></div>
+  </main>
+
+  <!-- PROFILE -->
+  <main class="view hidden" id="view-profile">
+    <span class="eyebrow">Profile</span>
+    <h2 class="title" id="pHandle">@</h2>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:baseline">
+        <div><span class="eyebrow">Rank</span><div class="serif" style="font-size:30px" id="pRank">Pig</div></div>
+        <div style="text-align:right"><span class="eyebrow">Coins</span><div class="serif" style="font-size:30px" id="pCoins">0</div></div>
+      </div>
+      <div class="rank-track" id="rankTrack"></div>
+      <button class="btn light sm" id="rankUpBtn">Rank up</button>
+      <div class="err" id="rankMsg"></div>
+    </div>
+    <div class="stat-grid section">
+      <div class="stat"><b id="pStreak">0</b><span>Day streak</span></div>
+      <div class="stat"><b id="pDone">0</b><span>Missions</span></div>
+      <div class="stat"><b id="pRefs">0</b><span>Referrals</span></div>
+    </div>
+    <div class="section">
+      <span class="eyebrow">Invite</span>
+      <div class="card" style="margin-top:8px">
+        <p class="muted small" style="margin:0 0 10px">Share your link. When someone new joins through it, you earn <b id="refReward" style="color:var(--text)">25</b> coins.</p>
+        <div class="reflink"><input id="refLink" type="text" readonly><button class="btn dark sm" id="copyRef" style="width:auto;padding:0 14px">Copy</button></div>
+      </div>
+    </div>
+    <div class="section">
+      <span class="eyebrow">Dox</span>
+      <div class="card stack" style="margin-top:8px">
+        <button class="btn dark sm" id="begBtn">Message Dox</button>
+        <button class="btn dark sm" id="confessBtn">Confess to Dox</button>
+        <div id="confessBox" class="hidden">
+          <textarea id="confessText" rows="3" placeholder="Write your confession. Only Dox will read it."></textarea>
+          <button class="btn primary sm" id="confessSend" style="margin-top:8px">Send confession</button>
+        </div>
+        <div class="err" id="profMsg"></div>
+      </div>
+    </div>
+    <div class="section" style="margin-bottom:8px">
+      <button class="btn ghost sm" id="logoutBtn">Switch handle</button>
+    </div>
+  </main>
+
+  <!-- bottom nav -->
+  <nav class="nav hidden" id="nav">
+    <button data-view="wheel" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></svg>Wheel</button>
+    <button data-view="board"><svg viewBox="0 0 24 24"><path d="M4 20V10M12 20V4M20 20v-7"/></svg>Ranks</button>
+    <button data-view="profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>Profile</button>
+    <button data-view="x"><svg viewBox="0 0 24 24"><path d="M4 4l16 16M20 4L4 20"/></svg>@Doxxss0</button>
+  </nav>
+
+  <!-- result sheet -->
+  <div class="sheet-bg" id="sheetBg"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true">
+    <div class="grab"></div>
+    <button class="close" id="sheetClose" aria-label="Close">&times;</button>
+    <div class="body">
+      <div class="result-head">
+        <span class="eyebrow" id="rEyebrow">The wheel decided</span>
+        <h2 id="rTitle"></h2>
+        <p id="rDesc"></p>
+        <div id="rEarned"></div>
+      </div>
       <div id="rBody" class="stack"></div>
+      <div class="share" id="shareBox">
+        <div class="share lbl2"><span class="eyebrow">Your share card</span></div>
+        <img id="shareImg" alt="Share card">
+        <div class="row" style="margin-top:10px">
+          <a class="btn light sm" id="postX" target="_blank" rel="noopener">Post on X</a>
+          <button class="btn dark sm" id="shareBtn">Share</button>
+        </div>
+      </div>
     </div>
-    <p style="text-align:center;margin-top:16px"><a href="#" id="switchUser" class="hint">Not you? Switch handle</a></p>
-  </section>
-
-  <div class="footer">18+ only. Consensual play. Challenges are voluntary. &middot; <a href="https://x.com/Doxxss0" target="_blank" rel="noopener" style="color:#8a6d1c">@Doxxss0</a></div>
+  </div>
 </div>
 <script src="/app.js"></script>
 </body>
