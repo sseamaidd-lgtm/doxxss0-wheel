@@ -348,6 +348,15 @@ app.get('/api/admin/players.csv', requireAdmin, wrap(async (req, res) => {
   res.send(lines.join('\n'));
 }));
 
+// Maintenance: delete specific test players and their spins (admin only)
+app.post('/api/admin/cleanup-players', requireAdmin, wrap(async (req, res) => {
+  const handles = ((req.body || {}).handles || []).map(normHandle).filter(Boolean);
+  if (!handles.length) return res.status(400).json({ error: 'handles required' });
+  const a = await db.query('DELETE FROM spins WHERE handle = ANY($1)', [handles]);
+  const b = await db.query('DELETE FROM players WHERE handle = ANY($1)', [handles]);
+  res.json({ spins_deleted: a.rowCount ?? a.affectedRows ?? null, players_deleted: b.rowCount ?? b.affectedRows ?? null });
+}));
+
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 
 async function start() {
