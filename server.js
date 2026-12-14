@@ -562,10 +562,15 @@ app.post('/api/spin/:id/line', wrap(async (req, res) => {
     await db.query('UPDATE spins SET lines_done=0 WHERE id=$1', [spin.id]);
     return res.json({ ok: false, lines_done: 0, repeat_count: targetN, completed: false });
   }
-  const done = spin.lines_done + 1;
+  // Atomic increment so two lines submitted at the same moment cannot overwrite each other
+  const upd = await db.query('UPDATE spins SET lines_done = lines_done + 1 WHERE id=$1 RETURNING lines_done', [spin.id]);
+  const done = upd.rows[0].lines_done;
   const complete = done >= targetN;
-  await db.query('UPDATE spins SET lines_done=$2, completed=$3, completed_at=CASE WHEN $3 THEN now() ELSE NULL END WHERE id=$1', [spin.id, done, complete]);
-  const reward = complete ? await onCompleted(spin) : 0;
+  let reward = 0;
+  if (complete) {
+    const fin = await db.query('UPDATE spins SET completed=TRUE, completed_at=now() WHERE id=$1 AND completed=FALSE RETURNING id', [spin.id]);
+    reward = fin.rows.length ? await onCompleted(spin) : 0;
+  }
   res.json({ ok: true, lines_done: done, repeat_count: targetN, completed: complete, coins_awarded: reward, profile: await profile(h) });
 }));
 

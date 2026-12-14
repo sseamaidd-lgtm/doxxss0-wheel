@@ -314,24 +314,34 @@
         '<form id="lineForm" autocomplete="off"><input id="lineInput" type="text" placeholder="Type the line, then press Enter" autocapitalize="off" autocorrect="off" spellcheck="false">' +
         '<div style="margin-top:10px"><button type="submit" class="btn primary sm">Submit line</button></div><div class="err" id="lineMsg"></div></form>');
       const form = $('lineForm'), input = $('lineInput');
-      form.addEventListener('submit', async ev => {
-        ev.preventDefault();
-        const text = input.value;
-        if (!text.trim()) return;
-        // Clear right away so the next line typed while this one is being checked is not wiped
-        // (or glued to the previous one) when the response arrives.
-        input.value = '';
+      // Lines are checked one at a time, in order, so fast typing (next line submitted
+      // before the previous answer arrived) never loses or reorders a line.
+      let lineQueue = Promise.resolve();
+      let linesFinished = false;
+      async function checkLine(text) {
+        if (linesFinished) return;
         try {
           const r = await api('/api/spin/' + d.spin_id + '/line', { method: 'POST', body: JSON.stringify({ text }) });
+          if (linesFinished) return;
           $('linesDone').textContent = r.lines_done;
           $('linesBar').style.width = (100 * r.lines_done / r.repeat_count) + '%';
           if (!r.ok) { setErr('lineMsg', 'Wrong. Start again from zero.'); input.focus(); return; }
           setErr('lineMsg', '');
           if (r.completed) {
+            linesFinished = true;
             if (r.profile) applyProfile(r.profile);
             form.innerHTML = '<div class="ok" style="text-align:center;font-weight:600">Lines completed.' + (r.coins_awarded ? ' +' + r.coins_awarded + ' coins' : '') + '</div>';
           } else input.focus();
         } catch (err) { setErr('lineMsg', err.message); }
+      }
+      form.addEventListener('submit', ev => {
+        ev.preventDefault();
+        const text = input.value;
+        if (!text.trim() || linesFinished) return;
+        // Clear right away so the next line typed while this one is being checked is not wiped
+        // (or glued to the previous one) when the response arrives.
+        input.value = '';
+        lineQueue = lineQueue.then(() => checkLine(text));
       });
     } else if (c.type === 'confession') {
       add('<textarea id="confSpinText" rows="4" placeholder="Write your confession. Only Dox will read it."></textarea>' +
