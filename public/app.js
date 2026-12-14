@@ -314,23 +314,19 @@
         '<form id="lineForm" autocomplete="off"><input id="lineInput" type="text" placeholder="Type the line, then press Enter" autocapitalize="off" autocorrect="off" spellcheck="false">' +
         '<div style="margin-top:10px"><button type="submit" class="btn primary sm">Submit line</button></div><div class="err" id="lineMsg"></div></form>');
       const form = $('lineForm'), input = $('lineInput');
-      let typedSinceSubmit = false;
-      input.addEventListener('input', () => { typedSinceSubmit = true; });
       form.addEventListener('submit', async ev => {
         ev.preventDefault();
         const text = input.value;
         if (!text.trim()) return;
-        typedSinceSubmit = false;
+        // Clear right away so the next line typed while this one is being checked is not wiped
+        // (or glued to the previous one) when the response arrives.
+        input.value = '';
         try {
           const r = await api('/api/spin/' + d.spin_id + '/line', { method: 'POST', body: JSON.stringify({ text }) });
           $('linesDone').textContent = r.lines_done;
           $('linesBar').style.width = (100 * r.lines_done / r.repeat_count) + '%';
-          // Only clear the submitted text: if the player already started typing the next line
-          // while this request was in flight, keep what they typed.
-          const unchanged = !typedSinceSubmit;
-          if (!r.ok) { setErr('lineMsg', 'Wrong. Start again from zero.'); if (unchanged) input.value = ''; input.focus(); return; }
+          if (!r.ok) { setErr('lineMsg', 'Wrong. Start again from zero.'); input.focus(); return; }
           setErr('lineMsg', '');
-          if (unchanged) input.value = '';
           if (r.completed) {
             if (r.profile) applyProfile(r.profile);
             form.innerHTML = '<div class="ok" style="text-align:center;font-weight:600">Lines completed.' + (r.coins_awarded ? ' +' + r.coins_awarded + ' coins' : '') + '</div>';
