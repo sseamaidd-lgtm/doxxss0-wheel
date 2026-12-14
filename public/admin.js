@@ -119,9 +119,14 @@
       if (x == null) x = ''; if (y == null) y = '';
       return (x > y ? 1 : x < y ? -1 : 0) * sortDir;
     });
-    $('plTable').querySelector('tbody').innerHTML = list.map(p =>
-      '<tr><td><a href="https://x.com/' + esc(p.handle) + '" target="_blank" rel="noopener" style="color:#f1d27a">@' + esc(p.handle) + '</a></td><td>' + esc(p.telegram) + '</td><td>' + p.spins_count + '</td><td>' + p.completed_count + '</td><td>' + fmt(p.last_seen) + '</td><td>' + esc(p.challenges_landed) + '</td></tr>').join('')
-      || '<tr><td colspan="6" class="hint">No players yet.</td></tr>';
+    const tb = $('plTable').querySelector('tbody');
+    tb.innerHTML = list.map(p =>
+      '<tr><td><a href="https://x.com/' + esc(p.handle) + '" target="_blank" rel="noopener" style="color:#f1d27a">@' + esc(p.handle) + '</a></td><td>' + esc(p.telegram) + '</td><td>' + p.spins_count + '</td><td>' + p.completed_count + '</td><td>' + fmt(p.last_seen) + '</td><td>' + esc(p.challenges_landed) + '</td><td class="row-actions"><button class="red" data-delplayer="' + esc(p.handle) + '">Delete</button></td></tr>').join('')
+      || '<tr><td colspan="7" class="hint">No players yet.</td></tr>';
+    tb.querySelectorAll('[data-delplayer]').forEach(b => b.onclick = async () => {
+      if (!confirm('Delete @' + b.dataset.delplayer + ' and all their spins?')) return;
+      try { await api('/api/admin/players/' + encodeURIComponent(b.dataset.delplayer), { method: 'DELETE' }); await loadPlayers(); await loadSpins(); } catch (e) { alert(e.message); }
+    });
   }
   document.querySelectorAll('#plTable th[data-k]').forEach(th => th.onclick = () => {
     const k = th.dataset.k;

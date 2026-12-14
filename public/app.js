@@ -1,14 +1,38 @@
 (function () {
+  window.addEventListener('error', function (ev) {
+    var el = document.getElementById('enterErr');
+    var game = document.getElementById('game');
+    if (el && game && game.classList.contains('hidden') && el.textContent === '') {
+      el.textContent = 'Something went wrong on this page. Please reload and try again.';
+      el.classList.add('show');
+    }
+  });
+
   const $ = id => document.getElementById(id);
   const state = { handle: null, telegram: null, challenges: [], paymentLinks: '', rotation: 0, spinning: false, status: null, current: null };
 
   async function api(url, opts = {}) {
-    const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+    let res;
+    try {
+      res = await fetch(url, Object.assign({ headers: { 'Content-Type': 'application/json' } }, opts || {}));
+    } catch (e) {
+      throw new Error('Connection problem. Check your internet and try again.');
+    }
     let data = {};
     try { data = await res.json(); } catch (e) {}
-    if (!res.ok) { const err = new Error(data.error || 'Error'); err.status = res.status; err.data = data; throw err; }
+    if (!res.ok) {
+      const err = new Error(data.error || ('Something went wrong (HTTP ' + res.status + '). Please try again.'));
+      err.status = res.status; err.data = data; throw err;
+    }
     return data;
   }
+  function setErr(id, msg) {
+    const el = $(id);
+    el.textContent = msg || '';
+    el.classList.toggle('show', !!msg);
+    if (msg) { try { el.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+  }
+
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   async function loadChallenges() {
@@ -95,7 +119,7 @@
   function fmtLeft(iso) {
     const ms = new Date(iso) - Date.now();
     if (ms <= 0) return 'soon';
-    const h = Math.floor(ms / 3600e3), m = Math.ceil((ms % 3600e3) / 60e3);
+    const total = Math.ceil(ms / 60e3), h = Math.floor(total / 60), m = total % 60;
     return h + 'h ' + m + 'm';
   }
 
@@ -116,23 +140,27 @@
 
   $('enterForm').addEventListener('submit', async e => {
     e.preventDefault();
-    $('enterErr').textContent = '';
-    if (!$('adult').checked) { $('enterErr').textContent = 'You must confirm you are 18 or older.'; return; }
+    setErr('enterErr', '');
+    if (!$('adult').checked) { setErr('enterErr', 'You must confirm you are 18 or older.'); return; }
     const handle = $('handle').value;
-    if (!handle.trim()) { $('enterErr').textContent = 'Your X handle is required.'; return; }
+    if (!handle.trim()) { setErr('enterErr', 'Your X handle is required.'); return; }
+    $('enterBtn').disabled = true; $('enterBtn').textContent = 'ENTERING…';
     try {
       const d = await api('/api/enter', { method: 'POST', body: JSON.stringify({ handle, telegram: $('telegram').value, adult: true }) });
       state.handle = d.handle; state.telegram = d.telegram; state.status = d;
-      localStorage.setItem('dx_player', JSON.stringify({ handle: d.handle, telegram: d.telegram }));
+      try { localStorage.setItem('dx_player', JSON.stringify({ handle: d.handle, telegram: d.telegram })); } catch (e) {}
       await loadChallenges();
       showGame();
       updateSpinButton();
-    } catch (err) { $('enterErr').textContent = err.message; }
+    } catch (err) { setErr('enterErr', err.message || 'Something went wrong. Please try again.'); }
+    finally {
+      $('enterBtn').disabled = false; $('enterBtn').textContent = 'ENTER';
+    }
   });
 
   $('switchUser').addEventListener('click', e => {
     e.preventDefault();
-    localStorage.removeItem('dx_player');
+    try { localStorage.removeItem('dx_player'); } catch (e) {}
     location.reload();
   });
 
@@ -241,7 +269,7 @@
   (async function init() {
     drawWheel();
     try {
-      const saved = JSON.parse(localStorage.getItem('dx_player') || 'null');
+      let saved = null; try { saved = JSON.parse(localStorage.getItem('dx_player') || 'null'); } catch (e) {}
       if (saved && saved.handle) {
         state.handle = saved.handle; state.telegram = saved.telegram;
         await loadChallenges();

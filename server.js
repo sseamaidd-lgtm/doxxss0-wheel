@@ -95,6 +95,7 @@ const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(err => {
   res.status(500).json({ error: 'Server error' });
 });
 
+app.get('/favicon.ico', (req, res) => res.status(204).end());
 app.get('/healthz', (req, res) => res.send('ok'));
 
 app.get('/api/challenges', wrap(async (req, res) => {
@@ -328,6 +329,14 @@ app.get('/api/admin/players', requireAdmin, wrap(async (req, res) => {
   const r = await db.query(PLAYER_SQL);
   res.json({ players: r.rows });
 }));
+app.delete('/api/admin/players/:handle', requireAdmin, wrap(async (req, res) => {
+  const h = normHandle(req.params.handle);
+  if (!h) return res.status(400).json({ error: 'Invalid handle' });
+  const a = await db.query('DELETE FROM spins WHERE handle=$1', [h]);
+  const b = await db.query('DELETE FROM players WHERE handle=$1', [h]);
+  res.json({ ok: true, spins_deleted: a.rowCount, players_deleted: b.rowCount });
+}));
+
 app.get('/api/admin/spins', requireAdmin, wrap(async (req, res) => {
   const r = await db.query('SELECT id, handle, telegram, challenge_title, challenge_type, is_bonus, completed, created_at FROM spins ORDER BY id DESC LIMIT 500');
   res.json({ spins: r.rows });

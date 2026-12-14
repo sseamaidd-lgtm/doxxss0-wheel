@@ -50,3 +50,7 @@ th{color:var(--gold2);cursor:pointer;white-space:nowrap;user-select:none}
 .pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:.75rem;border:1px solid var(--line)}
 .pill.off{color:#ff6b7a}
 .pill.on{color:#8ee08e}
+
+.err:empty{display:none}
+.err.show{display:block;background:#3a0a10;border:1px solid #c2182b;border-radius:8px;padding:10px;color:#ffb3bb;font-weight:bold}
+.noscript{background:#3a0a10;border:1px solid #c2182b;border-radius:8px;padding:12px;margin:10px 0;color:#ffb3bb;text-align:center}
