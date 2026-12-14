@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Doxxss0's Wheel</title>
+<meta name="description" content="Spin Doxxss0's Wheel. Accept your fate.">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="wrap">
+  <h1>Doxxss0's Wheel</h1>
+  <p class="sub">Spin the Wheel. Accept your fate.</p>
+
+  <section id="landing" class="panel">
+    <p style="text-align:center;margin-top:0">One spin a day. Whatever the wheel decides, you obey. Free to play.</p>
+    <form id="enterForm" novalidate>
+      <label for="handle">Your X handle *</label>
+      <input id="handle" type="text" placeholder="@yourhandle" autocomplete="off" autocapitalize="none" required>
+      <label for="telegram">Your Telegram (optional)</label>
+      <input id="telegram" type="text" placeholder="@yourtelegram" autocomplete="off" autocapitalize="none">
+      <label class="check"><input id="adult" type="checkbox"> <span>I confirm I am 18 years or older and I consent to play.</span></label>
+      <button type="submit" class="red" id="enterBtn">ENTER</button>
+      <div class="err" id="enterErr"></div>
+    </form>
+  </section>
+
+  <section id="game" class="hidden">
+    <div class="who" id="who"></div>
+    <div class="wheelbox">
+      <div class="pointer"></div>
+      <canvas id="wheel" width="760" height="760"></canvas>
+    </div>
+    <button id="spinBtn" class="red">SPIN</button>
+    <div class="err" id="spinMsg"></div>
+
+    <div class="result" id="result">
+      <h2 id="rTitle"></h2>
+      <div class="desc" id="rDesc"></div>
+      <div id="rBody" class="stack"></div>
+    </div>
+    <p style="text-align:center;margin-top:16px"><a href="#" id="switchUser" class="hint">Not you? Switch handle</a></p>
+  </section>
+
+  <div class="footer">18+ only. Consensual play. Challenges are voluntary. &middot; <a href="https://x.com/Doxxss0" target="_blank" rel="noopener" style="color:#8a6d1c">@Doxxss0</a></div>
+</div>
+<script src="/app.js"><\/script>
+</body>
+</html>

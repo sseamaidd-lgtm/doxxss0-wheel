@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Admin · Doxxss0's Wheel</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="admin">
+<div class="wrap">
+  <h1>Doxxss0's Wheel <span style="font-size:1rem;color:#a8978a">admin</span></h1>
+
+  <section id="login" class="panel" style="max-width:420px;margin:20px auto">
+    <form id="loginForm">
+      <label for="pw">Admin password</label>
+      <input id="pw" type="password" autocomplete="current-password">
+      <div style="margin-top:14px"><button type="submit" class="red">LOG IN</button></div>
+      <div class="err" id="loginErr"></div>
+    </form>
+  </section>
+
+  <section id="dash" class="hidden">
+    <div class="tabs">
+      <button data-tab="challenges" class="ghost">Challenges</button>
+      <button data-tab="players" class="ghost">Players</button>
+      <button data-tab="spins" class="ghost">Spin log</button>
+      <button data-tab="settings" class="ghost">Settings</button>
+      <button id="logout" class="ghost" style="margin-left:auto">Log out</button>
+    </div>
+
+    <div id="tab-challenges" class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <h2 style="margin:0;color:#f1d27a">Challenges</h2>
+        <button id="newCh" style="width:auto;padding:10px 16px">+ New challenge</button>
+      </div>
+      <p class="hint">Weights: often = 10, medium = 5, rare = 2. Inactive challenges and weight 0 are hidden from the wheel.</p>
+      <div class="tablewrap"><table id="chTable"><thead><tr><th>#</th><th>Title</th><th>Type</th><th>Details</th><th>Weight</th><th>Active</th><th></th></tr></thead><tbody></tbody></table></div>
+
+      <form id="chForm" class="panel hidden" style="margin-top:16px">
+        <h3 id="chFormTitle" style="margin-top:0;color:#f1d27a">New challenge</h3>
+        <input type="hidden" id="c_id">
+        <div class="grid2">
+          <div><label>Title</label><input id="c_title" type="text"></div>
+          <div><label>Type</label><select id="c_type"><option value="lines">lines</option><option value="tribute">tribute</option><option value="giftcard">giftcard</option><option value="x_action">x_action</option><option value="double_spin">double_spin</option></select></div>
+        </div>
+        <label>Instructions / description</label><textarea id="c_desc" rows="2"></textarea>
+        <div class="grid2 f-lines">
+          <div><label>Line text</label><input id="c_line" type="text"></div>
+          <div><label>Repeat count</label><input id="c_repeat" type="number" min="1"></div>
+        </div>
+        <div class="f-amount"><label>Amount (e.g. $10, or "As many dollars as your age")</label><input id="c_amount" type="text"></div>
+        <div class="grid2 f-x">
+          <div><label>X action</label><select id="c_kind"><option value="follow">follow</option><option value="post">post</option><option value="bio">bio</option><option value="dm">dm</option></select></div>
+          <div><label>Prefilled post text</label><input id="c_xtext" type="text"></div>
+        </div>
+        <div class="grid2">
+          <div><label>Weight</label><input id="c_weight" type="number" min="0" value="5"></div>
+          <div><label>Order</label><input id="c_order" type="number" value="0"></div>
+        </div>
+        <label class="check"><input id="c_active" type="checkbox" checked> <span>Active (shown on the wheel)</span></label>
+        <div class="grid2"><button type="submit">SAVE</button><button type="button" class="ghost" id="chCancel">Cancel</button></div>
+        <div class="err" id="chErr"></div>
+      </form>
+    </div>
+
+    <div id="tab-players" class="panel hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <h2 style="margin:0;color:#f1d27a">Players</h2>
+        <button id="csvBtn" style="width:auto;padding:10px 16px">Export CSV</button>
+      </div>
+      <p class="hint">Click a column header to sort.</p>
+      <div class="tablewrap"><table id="plTable"><thead><tr>
+        <th data-k="handle">Handle</th><th data-k="telegram">Telegram</th><th data-k="spins_count">Spins</th><th data-k="completed_count">Completed</th><th data-k="last_seen">Last seen</th><th data-k="challenges_landed">Challenges landed</th>
+      </tr></thead><tbody></tbody></table></div>
+    </div>
+
+    <div id="tab-spins" class="panel hidden">
+      <h2 style="margin-top:0;color:#f1d27a">Spin log (latest 500)</h2>
+      <div class="tablewrap"><table id="spTable"><thead><tr><th>ID</th><th>When</th><th>Handle</th><th>Telegram</th><th>Challenge</th><th>Bonus</th><th>Done</th></tr></thead><tbody></tbody></table></div>
+    </div>
+
+    <div id="tab-settings" class="panel hidden">
+      <h2 style="margin-top:0;color:#f1d27a">Settings</h2>
+      <form id="setForm">
+        <label>Payment links / instructions (shown on tribute and gift card challenges; leave empty to show "DM @Doxxss0 for payment details")</label>
+        <textarea id="s_pay" rows="5"></textarea>
+        <label>Spins per handle per 24h</label>
+        <input id="s_spins" type="number" min="1" max="100">
+        <div style="margin-top:14px"><button type="submit">SAVE SETTINGS</button></div>
+        <div class="err" id="setMsg"></div>
+      </form>
+    </div>
+  </section>
+</div>
+<script src="/admin.js"><\/script>
+</body>
+</html>
