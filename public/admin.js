@@ -6,7 +6,7 @@
   let challenges = [], players = [], sortKey = 'last_seen', sortDir = -1, testHandle = null;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = d => d ? new Date(d).toLocaleString() : '';
-  const INTS = ['spins_per_day'];
+  const INTS = ['spins_per_batch', 'cooldown_minutes'];
 
   async function api(url, opts = {}) {
     const res = await fetch(url, Object.assign({}, opts, { headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token } }));

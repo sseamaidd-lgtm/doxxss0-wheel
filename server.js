@@ -116,7 +116,7 @@ const SHORT_LABELS = {
 };
 
 const DEFAULT_SETTINGS = {
-  payment_links: '', spins_per_day: '1',
+  payment_links: '', spins_per_day: '1', spins_per_batch: '3', cooldown_minutes: '60',
 };
 
 async function migrate() {
@@ -237,11 +237,24 @@ async function actingHandle(req) {
 }
 
 // ---------------- Status ----------------
+async function limitSettings() {
+  let n = await getInt('spins_per_batch'); if (!(n >= 1)) n = 3; n = Math.min(50, n);
+  let m = await getInt('cooldown_minutes'); if (!(m >= 1)) m = 60; m = Math.min(10080, m);
+  return { n, m };
+}
+function limitCopy(n, m) {
+  let brk;
+  if (m % 60 === 0) { const h = m / 60; brk = h === 1 ? 'an hour' : h + ' hours'; }
+  else brk = m + '-minute';
+  return (n === 1 ? '1 free spin' : n + ' free spins') + ', then ' + (/^\d/.test(brk) ? 'a ' : '') + brk + ' break.';
+}
+
 async function spinStatus(h) {
   const p = await getPlayer(h);
-  const perDay = Math.max(1, await getInt('spins_per_day'));
-  // One free spin per 24 hours per X account (X user id when known, which also covers handles the account used before a rename), else per handle.
-  // Double-spin bonus spins and admin test spins do not count.
+  const { n: N, m: M } = await limitSettings();
+  // Batch rule, per X account (X user id when known, which also covers handles the account used before a rename), else per handle:
+  // a batch starts at the first counted spin after a cooldown; after N spins in the batch, the next spin is allowed only
+  // once M minutes have passed since the Nth spin of that batch. Double-spin bonus spins and admin test spins do not count.
   let handles = [h];
   if (p && p.x_user_id) {
     const hs = await db.query(
@@ -249,15 +262,30 @@ async function spinStatus(h) {
     handles = [...new Set([h, ...hs.rows.map(x => x.handle)])];
   }
   const r = await db.query(
-    "SELECT created_at FROM spins WHERE handle = ANY($1::text[]) AND paid_with NOT IN ('bonus', 'test') AND is_bonus = FALSE AND created_at > now() - interval '24 hours' ORDER BY created_at ASC", [handles]);
-  const used = r.rows.length;
-  let nextAt = null;
-  let left = Math.max(0, perDay - used);
-  if (used >= perDay) nextAt = new Date(new Date(r.rows[used - perDay].created_at).getTime() + 24 * 3600e3).toISOString();
-  if (p && p.is_test) { left = 999; nextAt = null; }
+    "SELECT extract(epoch from created_at) * 1000 AS t, extract(epoch from now()) * 1000 AS now_ms FROM spins WHERE handle = ANY($1::text[]) AND paid_with NOT IN ('bonus', 'test') AND is_bonus = FALSE AND is_test = FALSE ORDER BY created_at ASC, id ASC", [handles]);
+  const now = r.rows.length ? Number(r.rows[0].now_ms) : Date.now();
+  const cd = M * 60e3;
+  let count = 0, nth = null; // spins in the current batch, time of its Nth spin
+  for (const row of r.rows) {
+    const t = Number(row.t);
+    if (count >= N) {
+      if (t >= nth + cd) { count = 1; nth = null; } // cooldown over: this spin starts a new batch
+      // else: a spin during the cooldown (should not happen); it does not move the cooldown start
+    } else {
+      count += 1;
+      if (count === N) nth = t;
+    }
+  }
+  let left = N - count, nextAt = null, retryMin = null;
+  if (count >= N) {
+    const unlock = nth + cd;
+    if (now >= unlock) left = N;
+    else { left = 0; nextAt = new Date(unlock).toISOString(); retryMin = Math.max(1, Math.ceil((unlock - now) / 60e3)); }
+  }
+  if (p && p.is_test) { left = 999; nextAt = null; retryMin = null; }
   const last = await db.query('SELECT id, challenge_type, bonus_used FROM spins WHERE handle=$1 ORDER BY id DESC LIMIT 1', [h]);
   const bonusAvailable = last.rows.length > 0 && last.rows[0].challenge_type === 'double_spin' && !last.rows[0].bonus_used;
-  return { spins_left: left, next_spin_at: nextAt, bonus_available: bonusAvailable, bonus_spin_id: bonusAvailable ? last.rows[0].id : null };
+  return { spins_left: left, next_spin_at: nextAt, retry_minutes: retryMin, spins_per_batch: N, cooldown_minutes: M, bonus_available: bonusAvailable, bonus_spin_id: bonusAvailable ? last.rows[0].id : null };
 }
 
 async function profile(h) {
@@ -349,7 +377,8 @@ app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dirname, 'public'
 app.get('/healthz', (req, res) => res.send('ok'));
 
 app.get('/api/config', wrap(async (req, res) => {
-  res.json({ x_oauth: X_OAUTH_ENABLED });
+  const { n, m } = await limitSettings();
+  res.json({ x_oauth: X_OAUTH_ENABLED, spins_per_batch: n, cooldown_minutes: m, limit_text: limitCopy(n, m) });
 }));
 
 app.get('/api/challenges', wrap(async (req, res) => {
@@ -427,7 +456,8 @@ app.post('/api/spin', wrap(async (req, res) => {
   else if (p.is_test) { paidWith = 'test'; }
   else if (st.spins_left > 0) { paidWith = 'free'; }
   else {
-    return res.status(429).json({ error: 'You already used your spin for today. Come back in 24 hours.', next_spin_at: st.next_spin_at });
+    const used = st.spins_per_batch;
+    return res.status(429).json({ error: 'You used your ' + used + ' spin' + (used === 1 ? '' : 's') + '. Next spins in ' + (st.retry_minutes || 1) + 'm.', next_spin_at: st.next_spin_at, retry_minutes: st.retry_minutes, spins_per_batch: used });
   }
 
   const ch = await db.query('SELECT ' + PUBLIC_FIELDS + " FROM challenges WHERE active AND weight > 0 AND wheel = 'soft' ORDER BY sort_order, id");
@@ -724,7 +754,8 @@ app.delete('/api/admin/challenges/:id', requireAdmin, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-const SETTING_INTS = ['spins_per_day'];
+const SETTING_INTS = ['spins_per_batch', 'cooldown_minutes'];
+const SETTING_RANGES = { spins_per_batch: [1, 50, 'Spins per batch'], cooldown_minutes: [1, 10080, 'Cooldown (minutes)'] };
 async function allSettings() {
   const out = { payment_links: await getSetting('payment_links', '') };
   for (const k of SETTING_INTS) out[k] = await getInt(k);
@@ -740,7 +771,8 @@ app.put('/api/admin/settings', requireAdmin, wrap(async (req, res) => {
     if (b[k] === undefined || b[k] === '') continue;
     const n = parseInt(b[k], 10);
     if (!Number.isInteger(n) || n < 0 || n > 100000) return res.status(400).json({ error: k + ' must be a whole number >= 0' });
-    if (k === 'spins_per_day' && n < 1) return res.status(400).json({ error: 'Spins per day must be at least 1' });
+    const [lo, hi, label] = SETTING_RANGES[k];
+    if (!/^\d+$/.test(String(b[k]).trim()) || n < lo || n > hi) return res.status(400).json({ error: label + ' must be a whole number between ' + lo + ' and ' + hi });
     await setSetting(k, n);
   }
   res.json({ ...(await allSettings()), telegram_configured: !!(TG_TOKEN && TG_CHAT), x_oauth_enabled: X_OAUTH_ENABLED });

@@ -156,8 +156,7 @@
   function fmtLeft(iso) {
     const ms = new Date(iso) - Date.now();
     if (ms <= 0) return 'soon';
-    const total = Math.ceil(ms / 60e3);
-    return Math.floor(total / 60) + 'h ' + (total % 60) + 'm';
+    return Math.max(1, Math.ceil(ms / 60e3)) + 'm';
   }
 
   function updateSpinButton() {
@@ -172,10 +171,12 @@
       $('spinMsg').textContent = 'Test mode: unlimited spins.';
     } else if ((st.spins_left ?? 1) > 0) {
       btn.disabled = false; btn.textContent = 'Spin';
-      $('spinMsg').textContent = 'Free spin available';
+      const left = st.spins_left;
+      $('spinMsg').textContent = left + ' spin' + (left === 1 ? '' : 's') + ' left';
     } else {
       btn.disabled = true; btn.textContent = 'Come back later';
-      $('spinMsg').textContent = 'You already used your spin for today.' + (st.next_spin_at ? ' Next spin in ' + fmtLeft(st.next_spin_at) + '.' : '');
+      const n = st.spins_per_batch || 3;
+      $('spinMsg').textContent = 'You used your ' + n + ' spin' + (n === 1 ? '' : 's') + '.' + (st.next_spin_at ? ' Next spins in ' + fmtLeft(st.next_spin_at) + '.' : '');
     }
   }
 
@@ -202,6 +203,12 @@
       else { btn.disabled = false; $('spinMsg').textContent = err.message; }
     }
   });
+
+  // Refresh the spin status every 30 s while the wheel is shown (countdown, unlock after the cooldown).
+  setInterval(async () => {
+    if (S.spinning || !S.profile || $('view-wheel').classList.contains('hidden')) return;
+    try { const me = await api('/api/me'); if (me.profile) { S.status = me.status; updateSpinButton(); } } catch (e) {}
+  }, 30e3);
 
   // ---------- entry ----------
   $('enterForm').addEventListener('submit', async e => {
@@ -347,6 +354,7 @@
         $('adult').addEventListener('change', upd); upd();
         $('xLogin').addEventListener('click', e => { if (!$('adult').checked) { e.preventDefault(); setErr('enterErr', 'You must confirm you are 18 or older.'); } });
       }
+      if (S.config.limit_text) { const lp = document.querySelector('#landing .hero p'); if (lp) lp.textContent = S.config.limit_text; }
     } catch (e) {}
     const errs = { adult: 'You must confirm you are 18 or older.', x_denied: 'X sign-in was cancelled. Tap "Sign in with X" to try again.', x_state: 'Your X sign-in expired or could not be verified. Please tap "Sign in with X" again.', x_token: 'X sign-in could not be completed. Please tap "Sign in with X" again.', x_user: 'We could not read your X account. Please tap "Sign in with X" again.', test: 'Test link invalid.' };
     if (q.get('error') && errs[q.get('error')]) setErr('enterErr', errs[q.get('error')]);
