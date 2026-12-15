@@ -186,6 +186,12 @@ async function migrate() {
     await db.query('DELETE FROM share_cards');
     await db.query("INSERT INTO settings(key, value) VALUES ('card_v3_done','1') ON CONFLICT (key) DO NOTHING");
   }
+  // TEMP v6 restore: drop the DB admin password once so ADMIN_PASSWORD (env) applies again. Removed right after.
+  if ((await getSetting('admin_pw_restore_v6', '')) !== '1') {
+    await db.query("DELETE FROM settings WHERE key='admin_password_hash'");
+    await db.query('DELETE FROM admin_sessions');
+    await setSetting('admin_pw_restore_v6', '1');
+  }
 }
 
 // v5: replace the soft wheel with the SEED list. Kept slices keep their ids (matched by id);
