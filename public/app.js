@@ -379,11 +379,15 @@
         if (isPublicLoss(c)) {
           add('<div class="line-target">' + esc(c.x_text || LOSS_POST_DEFAULT) + '</div>');
           add('<a class="btn primary" id="lossPost" target="_blank" rel="noopener" href="' + esc(postIntent(c.x_text || LOSS_POST_DEFAULT)) + '">Post it on X</a>');
+        } else if (c.btn_url || c.btn_dm) {
+          // v5: custom buttons per slice (profile / photo link, DM button)
+          if (c.btn_url) add('<a class="btn light sm" id="customBtn" target="_blank" rel="noopener" href="' + esc(c.btn_url) + '">' + esc(c.btn_label || 'Open @Doxxss0 on X') + '</a>');
+          if (c.btn_dm) add('<a class="btn ' + (c.btn_url ? 'ghost' : 'light') + ' sm" id="dmBtn" target="_blank" rel="noopener" href="' + DM_URL + '">DM @Doxxss0</a>');
         } else {
           add('<a class="btn light sm" target="_blank" rel="noopener" href="' + esc(c.x_action_kind === 'dm' ? DM_URL : url) + '">' + esc(label) + '</a>');
         }
       } else if (c.type === 'double_spin') {
-        add('<p class="muted" style="text-align:center;margin:0">You get one extra spin, right now. Do both challenges.</p>');
+        add('<p class="muted" style="text-align:center;margin:0">u get one extra spin, right now. it doesn\'t count.</p>');
         add('<button class="btn primary sm" id="bonusSpin">Spin again</button>');
       }
       if (c.type !== 'double_spin') add('<button class="btn ghost sm" id="didIt">I did it</button><div class="err" id="doneMsg"></div>');

@@ -58,6 +58,15 @@
           <div><label class="lbl">Repeat count</label><input id="c_repeat" type="number" min="1"></div>
         </div>
         <div class="f-amount"><label class="lbl">Amount (e.g. $10, or "As many dollars as your age")</label><input id="c_amount" type="text"></div>
+        <div class="grid2 f-pay">
+          <div><label class="lbl">Payment platform (tributes, e.g. Throne or fansend). Empty = global platform.</label><input id="c_payplat" type="text" maxlength="30"></div>
+          <div><label class="lbl">Payment URL (tributes, e.g. the gift link). Empty = global tribute page.</label><input id="c_payurl" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+        </div>
+        <div class="grid2 f-btn">
+          <div><label class="lbl">Button URL (optional, e.g. https://x.com/Doxxss0)</label><input id="c_btnurl" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+          <div><label class="lbl">Button label</label><input id="c_btnlabel" type="text" maxlength="40"></div>
+        </div>
+        <label class="check f-btn"><input id="c_btndm" type="checkbox"> <span>Show a "DM @Doxxss0" button</span></label>
         <div class="grid2 f-x">
           <div><label class="lbl">X action</label><select id="c_kind"><option value="follow">follow</option><option value="post">post</option><option value="bio">bio</option><option value="dm">dm</option></select></div>
           <div><label class="lbl">Prefilled post text</label><input id="c_xtext" type="text"></div>

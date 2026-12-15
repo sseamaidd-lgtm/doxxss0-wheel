@@ -59,7 +59,7 @@
     tb.innerHTML = challenges.map(c => {
       let det = '';
       if (c.type === 'lines') det = '"' + esc(c.line_text) + '" × ' + c.repeat_count;
-      else if (c.type === 'tribute' || c.type === 'giftcard') det = esc(c.amount_text);
+      else if (c.type === 'tribute' || c.type === 'giftcard') det = esc(c.amount_text) + (c.pay_platform || c.pay_url ? '<br><span class="muted small">' + esc(c.pay_platform || 'global') + (c.pay_url ? ' · ' + esc(c.pay_url) : '') + '</span>' : '');
       else if (c.type === 'x_action') det = esc(c.x_action_kind) + (c.x_text ? ': ' + esc(c.x_text) : '');
       return '<tr><td>' + c.sort_order + '</td><td><strong>' + esc(c.title) + '</strong> <span class="muted">(' + esc(c.short_label || '') + ')</span><br><span class="muted small">' + esc(c.description) + '</span></td><td>' + c.type + '</td><td>' + det + '</td><td>' + c.weight + '</td>' +
         '<td><span class="pill ' + (c.active ? 'on' : 'off') + '">' + (c.active ? 'active' : 'off') + '</span></td>' +
@@ -82,6 +82,8 @@
     document.querySelectorAll('.f-lines').forEach(e => e.classList.toggle('hidden', t !== 'lines'));
     $('c_amount').parentElement.classList.toggle('hidden', !(t === 'tribute' || t === 'giftcard'));
     document.querySelectorAll('.f-x').forEach(e => e.classList.toggle('hidden', t !== 'x_action'));
+    document.querySelectorAll('.f-pay').forEach(e => e.classList.toggle('hidden', !(t === 'tribute' || t === 'giftcard')));
+    document.querySelectorAll('.f-btn').forEach(e => e.classList.toggle('hidden', t !== 'x_action'));
   }
   $('c_type').onchange = updateFields;
 
@@ -102,6 +104,11 @@
     $('c_weight').value = c ? c.weight : 5;
     $('c_order').value = c ? c.sort_order : (challenges.length + 1);
     $('c_active').checked = c ? c.active : true;
+    $('c_payplat').value = c && c.pay_platform ? c.pay_platform : '';
+    $('c_payurl').value = c && c.pay_url ? c.pay_url : '';
+    $('c_btnurl').value = c && c.btn_url ? c.btn_url : '';
+    $('c_btnlabel').value = c && c.btn_label ? c.btn_label : '';
+    $('c_btndm').checked = !!(c && c.btn_dm);
     updateFields();
     $('chForm').scrollIntoView({ behavior: 'smooth' });
   }
@@ -114,6 +121,8 @@
       line_text: $('c_line').value, repeat_count: $('c_repeat').value, amount_text: $('c_amount').value,
       x_action_kind: $('c_kind').value, x_text: $('c_xtext').value, weight: $('c_weight').value,
       sort_order: $('c_order').value, active: $('c_active').checked,
+      pay_platform: $('c_payplat').value, pay_url: $('c_payurl').value,
+      btn_url: $('c_btnurl').value, btn_label: $('c_btnlabel').value, btn_dm: $('c_btndm').checked,
     };
     const id = $('c_id').value;
     try {

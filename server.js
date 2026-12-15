@@ -75,21 +75,29 @@ const SCHEMA = [
   "ALTER TABLE spins ADD COLUMN IF NOT EXISTS don_at TIMESTAMPTZ",
   "CREATE TABLE IF NOT EXISTS spin_unlocks (id SERIAL PRIMARY KEY, handle TEXT NOT NULL, is_test BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT now())",
   "CREATE INDEX IF NOT EXISTS spin_unlocks_handle_idx ON spin_unlocks(handle, created_at)",
+  // v5: per-challenge payment link + custom result buttons
+  "ALTER TABLE challenges ADD COLUMN IF NOT EXISTS pay_platform TEXT",
+  "ALTER TABLE challenges ADD COLUMN IF NOT EXISTS pay_url TEXT",
+  "ALTER TABLE challenges ADD COLUMN IF NOT EXISTS btn_url TEXT",
+  "ALTER TABLE challenges ADD COLUMN IF NOT EXISTS btn_label TEXT",
+  "ALTER TABLE challenges ADD COLUMN IF NOT EXISTS btn_dm BOOLEAN NOT NULL DEFAULT FALSE",
 ];
 
 const SEED = [
-  ['Lines', 'Type the line 30 times. One mistake and you start again.', 'lines', 'I am a paypig and I exist to serve @Doxxss0', 30, null, null, null, 10],
-  ['Small tribute', 'Send a $10 tribute to @Doxxss0.', 'tribute', null, null, '$10', null, null, 10],
-  ['Follow', 'Follow @Doxxss0 and turn on notifications.', 'x_action', null, null, null, 'follow', null, 10],
-  ['Public loss', 'Post on X: "i lost on @Doxxss0\'s wheel. pathetic little paypig." and tag @Doxxss0.', 'x_action', null, null, null, 'post', "i lost on @Doxxss0's wheel. pathetic little paypig.", 10],
-  ['Thank you Sir', 'DM @Doxxss0 what you landed on and thank him.', 'x_action', null, null, null, 'dm', null, 10],
-  ['Age tribute', 'Send as many dollars as your age.', 'tribute', null, null, 'As many dollars as your age', null, null, 5],
-  ['Owned bio', 'Put "Owned by @Doxxss0" in your X bio for 24 hours.', 'x_action', null, null, null, 'bio', null, 5],
-  ['Tribute $20', 'Send a $20 tribute to @Doxxss0. u lost, send it on fansend.', 'tribute', null, null, '$20', null, null, 5],
-  ['Tribute', 'Send a $25 tribute to @Doxxss0.', 'tribute', null, null, '$25', null, null, 5],
-  ['Hard lines', 'Type the line 100 times. One mistake and you start again.', 'lines', 'My wallet belongs to my Master', 100, null, null, null, 2],
-  ['Big tribute', 'Send a $50 tribute to @Doxxss0. u lost, send it on fansend.', 'tribute', null, null, '$50', null, null, 2],
-  ['Double spin', 'Spin again and do both challenges.', 'double_spin', null, null, null, null, null, 2],
+  // v5 wheel. [title, description, type, line_text, repeat_count, amount_text, x_action_kind, x_text, weight, short_label, pay_platform, pay_url, btn_url, btn_label, btn_dm]
+  ['Age tribute', 'u lost. send as many dollars as ur age on fansend.', 'tribute', null, null, 'As many dollars as your age', null, null, 13, 'Age tribute', 'fansend', 'https://www.fansend.co/doxxss0', null, null, false],
+  ['Like, repost, comment', 'like, repost n comment my last 10 posts.', 'x_action', null, null, null, 'follow', null, 13, 'Like+repost', null, null, 'https://x.com/Doxxss0', 'Open @Doxxss0 on X', false],
+  ['Wallet check', 'screenshot ur bank balance n dm it to @Doxxss0. i decide what u owe.', 'x_action', null, null, null, 'dm', null, 12, 'Wallet check', null, null, null, null, true],
+  ['Thank u sir', "reply 'thank u sir, i deserved that' under my pinned post.", 'x_action', null, null, null, 'follow', null, 12, 'Thank u sir', null, null, 'https://x.com/Doxxss0', 'Open @Doxxss0 on X', false],
+  ['Public loss', 'Post on X: "i lost on @Doxxss0\'s wheel. pathetic little paypig." and tag @Doxxss0.', 'x_action', null, null, null, 'post', "i lost on @Doxxss0's wheel. pathetic little paypig.", 10, 'Post', null, null, null, null, false],
+  ['Owned bio', 'Put "Owned by @Doxxss0" in your X bio for 24 hours.', 'x_action', null, null, null, 'bio', null, 10, 'Bio', null, null, null, null, false],
+  ['Lockscreen', 'set my pic as ur lockscreen for 24h. screenshot it n dm me the proof.', 'x_action', null, null, null, 'dm', null, 7, 'Lockscreen', null, null, 'https://x.com/Doxxss0/photo', 'Get my pic', true],
+  ['Photo', 'send me a pic of u on all fours, credit card in ur mouth. dms only.', 'x_action', null, null, null, 'dm', null, 6, 'Photo', null, null, null, null, true],
+  ['Coffee tax', 'coffee tax. buy my morning coffee on throne. now.', 'tribute', null, null, '$8.78', null, null, 6, 'Coffee tax', 'Throne', 'https://throne.com/doxxss', null, null, false],
+  ['Breakfast', 'u owe me breakfast. send it on throne.', 'tribute', null, null, '$21.95', null, null, 4, 'Breakfast', 'Throne', 'https://throne.com/doxxss', null, null, false],
+  ['Uber eats', "dinner's on u. uber eats on throne.", 'tribute', null, null, '$32.93', null, null, 3, 'Uber eats', 'Throne', 'https://throne.com/doxxss', null, null, false],
+  ['Fill my tank', 'fill my tank. $50 on fansend.', 'tribute', null, null, '$50', null, null, 2, 'Fill my tank', 'fansend', 'https://www.fansend.co/doxxss0', null, null, false],
+  ['Free spin', 'free spin. go again.', 'double_spin', null, null, null, null, null, 2, 'Free spin', null, null, null, null, false],
 ];
 
 // [wheel, title, short_label, description, type, line_text, repeat_count, amount_text, x_action_kind, x_text, weight]
@@ -136,7 +144,7 @@ async function migrate() {
     let i = 0;
     for (const s of SEED) {
       await db.query(
-        'INSERT INTO challenges(title, description, type, line_text, repeat_count, amount_text, x_action_kind, x_text, weight, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [...s, ++i]);
+        'INSERT INTO challenges(title, description, type, line_text, repeat_count, amount_text, x_action_kind, x_text, weight, short_label, pay_platform, pay_url, btn_url, btn_label, btn_dm, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)', [...s, ++i]);
     }
   }
   for (const [title, label] of Object.entries(SHORT_LABELS)) {
@@ -168,11 +176,44 @@ async function migrate() {
   }
   // v4: tribute descriptions naming Throne -> platform-neutral fansend wording (ids unchanged)
   await db.query("UPDATE challenges SET description = replace(description, ' on Throne.', '. u lost, send it on fansend.'), updated_at=now() WHERE type IN ('tribute','giftcard') AND description LIKE '% on Throne.'");
+  // v5: new wheel (13 slices) with per-challenge payment links. Runs once.
+  if (!(await getSetting('wheel_v5_done', ''))) {
+    await applyWheelV5();
+    await db.query("INSERT INTO settings(key, value) VALUES ('wheel_v5_done','1') ON CONFLICT (key) DO NOTHING");
+  }
   // v3: share cards no longer show rank / wheel name -> drop cached card images once so they are redrawn
   if (!(await getSetting('card_v3_done', ''))) {
     await db.query('DELETE FROM share_cards');
     await db.query("INSERT INTO settings(key, value) VALUES ('card_v3_done','1') ON CONFLICT (key) DO NOTHING");
   }
+}
+
+// v5: replace the soft wheel with the SEED list. Kept slices keep their ids (matched by id);
+// every other soft slice is deleted (past spins keep challenge_title).
+async function applyWheelV5() {
+  const keepIds = [];
+  let i = 0;
+  for (const s of SEED) {
+    i++;
+    const [title, description, type, line_text, repeat_count, amount_text, kind, x_text, weight, short, plat, purl, burl, blabel, bdm] = s;
+    const keepId = { 'Age tribute': 6, 'Public loss': 4, 'Owned bio': 7, 'Free spin': 12 }[title];
+    // Prefer a slice that already has this title (fresh installs are seeded from SEED); else reuse the old id if it still holds the old slice.
+    let row = (await db.query("SELECT id FROM challenges WHERE wheel='soft' AND title=$1 ORDER BY id LIMIT 1", [title])).rows[0];
+    const oldTitle = { 6: 'Age tribute', 4: 'Public loss', 7: 'Owned bio', 12: 'Double spin' }[keepId];
+    if (!row && keepId) row = (await db.query("SELECT id FROM challenges WHERE wheel='soft' AND id=$1 AND title=$2", [keepId, oldTitle])).rows[0];
+    if (row && (title === 'Public loss' || title === 'Owned bio')) {
+      await db.query('UPDATE challenges SET weight=$2, sort_order=$3, active=TRUE, updated_at=now() WHERE id=$1', [row.id, weight, i]);
+    } else if (row) {
+      await db.query('UPDATE challenges SET title=$2, description=$3, type=$4, line_text=$5, repeat_count=$6, amount_text=$7, x_action_kind=$8, x_text=$9, weight=$10, short_label=$11, pay_platform=$12, pay_url=$13, btn_url=$14, btn_label=$15, btn_dm=$16, sort_order=$17, active=TRUE, updated_at=now() WHERE id=$1',
+        [row.id, title, description, type, line_text, repeat_count, amount_text, kind, x_text, weight, short, plat, purl, burl, blabel, bdm, i]);
+    } else {
+      const ins = await db.query('INSERT INTO challenges(wheel, title, description, type, line_text, repeat_count, amount_text, x_action_kind, x_text, weight, short_label, pay_platform, pay_url, btn_url, btn_label, btn_dm, sort_order, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,TRUE) RETURNING id',
+        ['soft', title, description, type, line_text, repeat_count, amount_text, kind, x_text, weight, short, plat, purl, burl, blabel, bdm, i]);
+      row = ins.rows[0];
+    }
+    keepIds.push(row.id);
+  }
+  await db.query("DELETE FROM challenges WHERE wheel='soft' AND NOT (id = ANY($1::int[]))", [keepIds]);
 }
 
 // Convert gift card challenges into Throne tributes with the same amount. Returns the changed rows (old -> new).
@@ -329,13 +370,28 @@ function throneLinkFor(cfg, amount) {
   return cfg.page || null;
 }
 function isTributeType(t) { return t === 'tribute' || t === 'giftcard'; }
+// v5: a challenge link. On a doubled Double or nothing, a specific item link (deeper than the profile page,
+// e.g. /user/item/xyz) can't show the doubled amount, so open the platform profile page instead.
+function tributeUrlFor(ownUrl, ownPlatform, cfg, don) {
+  if (don !== 'doubled') return ownUrl;
+  try {
+    const u = new URL(ownUrl);
+    const parts = u.pathname.split('/').filter(Boolean);
+    if (parts.length <= 1) return ownUrl; // already the platform profile page
+    if (/fansend\.co$/i.test(u.hostname) && cfg.page && /fansend\.co/i.test(cfg.page)) return cfg.page;
+    return u.origin + '/' + parts[0];
+  } catch (e) { return ownUrl; }
+}
 
 // Tribute info for a spin result (amount, Throne link, double-or-nothing state)
 async function tributeInfo(spin) {
   if (!spin || !isTributeType(spin.challenge_type)) return null;
   const cfg = await throneConfig();
-  const ch = spin.challenge_id ? (await db.query('SELECT amount_text FROM challenges WHERE id=$1', [spin.challenge_id])).rows[0] : null;
+  const ch = spin.challenge_id ? (await db.query('SELECT amount_text, pay_platform, pay_url FROM challenges WHERE id=$1', [spin.challenge_id])).rows[0] : null;
   const amountText = (ch && ch.amount_text) || null;
+  // v5: per-challenge platform + link (falls back to the global tribute page)
+  const ownUrl = ch && ch.pay_url ? (cleanThroneUrl(ch.pay_url) || null) : null;
+  const ownPlatform = ch && ch.pay_platform ? String(ch.pay_platform).trim() : '';
   const base = parseAmount(amountText);
   const don = spin.don_result || null;
   let amount = base, label;
@@ -349,8 +405,8 @@ async function tributeInfo(spin) {
   }
   return {
     spin_id: spin.id, base_amount: base, amount, amount_label: label, amount_text: amountText,
-    throne_url: don === 'wiped' ? null : throneLinkFor(cfg, amount),
-    throne_configured: !!(cfg.page || Object.keys(cfg.links).length), platform: cfg.platform,
+    throne_url: don === 'wiped' ? null : (ownUrl ? tributeUrlFor(ownUrl, ownPlatform, cfg, don) : throneLinkFor(cfg, amount)),
+    throne_configured: !!(ownUrl || cfg.page || Object.keys(cfg.links).length), platform: ownPlatform || cfg.platform,
     don_available: !don, don_result: don,
   };
 }
@@ -432,7 +488,7 @@ async function profile(h) {
   };
 }
 
-const PUBLIC_FIELDS = 'id, title, short_label, description, type, line_text, repeat_count, amount_text, x_action_kind, x_text, weight, wheel';
+const PUBLIC_FIELDS = 'id, title, short_label, description, type, line_text, repeat_count, amount_text, x_action_kind, x_text, weight, wheel, pay_platform, pay_url, btn_url, btn_label, btn_dm';
 
 // ---------------- Share cards ----------------
 const FONT_DIR = path.join(__dirname, 'fonts');
@@ -878,7 +934,15 @@ function cleanChallenge(b) {
     weight: b.weight != null && b.weight !== '' ? parseInt(b.weight, 10) : 5,
     active: b.active === undefined ? true : !!b.active,
     sort_order: b.sort_order != null && b.sort_order !== '' ? parseInt(b.sort_order, 10) : 0,
+    pay_platform: b.pay_platform ? String(b.pay_platform).trim().slice(0, 30) : null,
+    pay_url: b.pay_url ? String(b.pay_url).trim() : null,
+    btn_url: b.btn_url ? String(b.btn_url).trim() : null,
+    btn_label: b.btn_label ? String(b.btn_label).trim().slice(0, 40) : null,
+    btn_dm: b.btn_dm === true || b.btn_dm === 'true' || b.btn_dm === 1,
   };
+  for (const k of ['pay_url', 'btn_url']) {
+    if (c[k]) { const u = cleanThroneUrl(c[k]); if (!u) return { error: 'Invalid URL (' + k.replace('_', ' ') + '). Use a full https link.' }; c[k] = u; }
+  }
   if (!c.title) return { error: 'Title is required' };
   if (!c.short_label) c.short_label = c.title.slice(0, 14);
   if (!TYPES.includes(c.type)) return { error: 'Invalid type' };
@@ -901,16 +965,19 @@ app.post('/api/admin/challenges', requireAdmin, wrap(async (req, res) => {
   const { c, error } = cleanChallenge(req.body || {});
   if (error) return res.status(400).json({ error });
   const r = await db.query(
-    'INSERT INTO challenges(title, short_label, description, type, wheel, line_text, repeat_count, amount_text, x_action_kind, x_text, weight, active, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *',
-    [c.title, c.short_label, c.description, c.type, c.wheel, c.line_text, c.repeat_count, c.amount_text, c.x_action_kind, c.x_text, c.weight, c.active, c.sort_order]);
+    'INSERT INTO challenges(title, short_label, description, type, wheel, line_text, repeat_count, amount_text, x_action_kind, x_text, weight, active, sort_order, pay_platform, pay_url, btn_url, btn_label, btn_dm) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *',
+    [c.title, c.short_label, c.description, c.type, c.wheel, c.line_text, c.repeat_count, c.amount_text, c.x_action_kind, c.x_text, c.weight, c.active, c.sort_order, c.pay_platform, c.pay_url, c.btn_url, c.btn_label, c.btn_dm]);
   res.json({ challenge: r.rows[0] });
 }));
 app.put('/api/admin/challenges/:id', requireAdmin, wrap(async (req, res) => {
-  const { c, error } = cleanChallenge(req.body || {});
+  const body = Object.assign({}, req.body || {});
+  const prev = (await db.query("SELECT pay_platform, pay_url, btn_url, btn_label, btn_dm FROM challenges WHERE id=$1 AND wheel = 'soft'", [parseInt(req.params.id, 10)])).rows[0];
+  if (prev) for (const k of ['pay_platform', 'pay_url', 'btn_url', 'btn_label', 'btn_dm']) if (body[k] === undefined) body[k] = prev[k];
+  const { c, error } = cleanChallenge(body);
   if (error) return res.status(400).json({ error });
   const r = await db.query(
-    "UPDATE challenges SET title=$2, short_label=$3, description=$4, type=$5, wheel=$6, line_text=$7, repeat_count=$8, amount_text=$9, x_action_kind=$10, x_text=$11, weight=$12, active=$13, sort_order=$14, updated_at=now() WHERE id=$1 AND wheel = 'soft' RETURNING *",
-    [parseInt(req.params.id, 10), c.title, c.short_label, c.description, c.type, c.wheel, c.line_text, c.repeat_count, c.amount_text, c.x_action_kind, c.x_text, c.weight, c.active, c.sort_order]);
+    "UPDATE challenges SET title=$2, short_label=$3, description=$4, type=$5, wheel=$6, line_text=$7, repeat_count=$8, amount_text=$9, x_action_kind=$10, x_text=$11, weight=$12, active=$13, sort_order=$14, pay_platform=$15, pay_url=$16, btn_url=$17, btn_label=$18, btn_dm=$19, updated_at=now() WHERE id=$1 AND wheel = 'soft' RETURNING *",
+    [parseInt(req.params.id, 10), c.title, c.short_label, c.description, c.type, c.wheel, c.line_text, c.repeat_count, c.amount_text, c.x_action_kind, c.x_text, c.weight, c.active, c.sort_order, c.pay_platform, c.pay_url, c.btn_url, c.btn_label, c.btn_dm]);
   if (!r.rows.length) return res.status(404).json({ error: 'Not found' });
   res.json({ challenge: r.rows[0] });
 }));
