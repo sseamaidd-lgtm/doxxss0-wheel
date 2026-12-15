@@ -166,6 +166,9 @@
     if (st.bonus_available) {
       btn.disabled = false; btn.textContent = 'Bonus spin'; btn.dataset.mode = 'bonus';
       $('spinMsg').textContent = 'Double spin. Spin again and do both challenges.';
+    } else if (p.is_test && st.test_sim_blocked) {
+      btn.disabled = true; btn.textContent = 'Come back later';
+      $('spinMsg').textContent = 'You used your ' + (st.spins_per_batch || 3) + ' spins.' + (st.next_spin_at ? ' Next spins in ' + fmtLeft(st.next_spin_at) + '.' : '') + ' (test preview)';
     } else if (p.is_test) {
       btn.disabled = false; btn.textContent = 'Spin (test mode)';
       $('spinMsg').textContent = 'Test mode: unlimited spins.';
@@ -186,7 +189,7 @@
     const box = $('skipBox');
     if (!box) return;
     const st = S.status || {}, p = S.profile || {};
-    const blocked = !p.is_test && !st.bonus_available && (st.spins_left ?? 1) <= 0 && !!st.show_quick_unlock;
+    const blocked = (!p.is_test || !!st.test_sim_blocked) && !st.bonus_available && (st.spins_left ?? 1) <= 0 && !!st.show_quick_unlock;
     box.classList.toggle('hidden', !blocked);
     $('view-wheel').classList.toggle('blocked', blocked);
     if (!blocked) return;

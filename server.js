@@ -409,14 +409,15 @@ async function spinStatus(h) {
     if (now >= unlock) left = N;
     else { left = 0; nextAt = new Date(unlock).toISOString(); retryMin = Math.max(1, Math.ceil((unlock - now) / 60e3)); }
   }
+  let simBlocked = false;
   if (p && p.is_test) {
     left = 999; nextAt = null; retryMin = null;
     // Admin test mode only: simulate the cooldown screen (to preview the quick unlock offer). Spins stay unlimited.
-    if ((await getSetting('test_block_' + h, '')) === '1') { left = 0; nextAt = new Date(now + M * 60e3).toISOString(); retryMin = M; }
+    if ((await getSetting('test_block_' + h, '')) === '1') { left = 0; nextAt = new Date(now + M * 60e3).toISOString(); retryMin = M; simBlocked = true; }
   }
   const last = await db.query('SELECT id, challenge_type, bonus_used FROM spins WHERE handle=$1 ORDER BY id DESC LIMIT 1', [h]);
   const bonusAvailable = last.rows.length > 0 && last.rows[0].challenge_type === 'double_spin' && !last.rows[0].bonus_used;
-  return { spins_left: left, next_spin_at: nextAt, retry_minutes: retryMin, spins_per_batch: N, cooldown_minutes: M, bonus_available: bonusAvailable, bonus_spin_id: bonusAvailable ? last.rows[0].id : null, ...(await unlockInfo()) };
+  return { spins_left: left, next_spin_at: nextAt, retry_minutes: retryMin, spins_per_batch: N, cooldown_minutes: M, bonus_available: bonusAvailable, bonus_spin_id: bonusAvailable ? last.rows[0].id : null, test_sim_blocked: simBlocked, ...(await unlockInfo()) };
 }
 
 async function profile(h) {
