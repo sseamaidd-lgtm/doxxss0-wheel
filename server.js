@@ -64,6 +64,10 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS confessions (id SERIAL PRIMARY KEY, handle TEXT NOT NULL, spin_id INTEGER, text TEXT NOT NULL, is_test BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT now())",
   "CREATE TABLE IF NOT EXISTS player_sessions (token_hash TEXT PRIMARY KEY, handle TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL DEFAULT now() + interval '180 days')",
   "CREATE TABLE IF NOT EXISTS oauth_states (state TEXT PRIMARY KEY, verifier TEXT NOT NULL, ref TEXT, adult BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT now())",
+  "CREATE INDEX IF NOT EXISTS players_x_user_id_idx ON players(x_user_id)",
+  // v4: remember which player rows an X account used under a previous handle (after an X handle change)
+  "CREATE TABLE IF NOT EXISTS x_account_handles (x_user_id TEXT NOT NULL, handle TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (x_user_id, handle))",
+  "ALTER TABLE player_sessions ADD COLUMN IF NOT EXISTS via_x BOOLEAN NOT NULL DEFAULT FALSE",
   "CREATE TABLE IF NOT EXISTS share_cards (share_id TEXT PRIMARY KEY, png BYTEA NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())",
 ];
 
@@ -208,21 +212,26 @@ function parseCookies(req) {
   return out;
 }
 function isSecure(req) { return req.secure || req.headers['x-forwarded-proto'] === 'https'; }
-async function createPlayerSession(res, req, handle) {
+async function createPlayerSession(res, req, handle, viaX = false) {
   const token = crypto.randomBytes(32).toString('hex');
-  await db.query('INSERT INTO player_sessions(token_hash, handle) VALUES ($1,$2)', [sha256hex(token), handle]);
+  await db.query('INSERT INTO player_sessions(token_hash, handle, via_x) VALUES ($1,$2,$3)', [sha256hex(token), handle, !!viaX]);
   res.cookie('dox_sid', token, { httpOnly: true, sameSite: 'lax', secure: isSecure(req), maxAge: 180 * 86400e3, path: '/' });
 }
 async function sessionHandle(req) {
   const t = parseCookies(req).dox_sid;
   if (!t) return null;
-  const r = await db.query('SELECT handle FROM player_sessions WHERE token_hash=$1 AND expires_at > now()', [sha256hex(t)]);
-  return r.rows.length ? r.rows[0].handle : null;
+  const r = await db.query('SELECT s.handle, s.via_x, p.is_test FROM player_sessions s LEFT JOIN players p ON p.handle=s.handle WHERE s.token_hash=$1 AND s.expires_at > now()', [sha256hex(t)]);
+  if (!r.rows.length) return null;
+  const row = r.rows[0];
+  // With Sign in with X enabled, a player session only counts if it came from an X login (or is an admin test session).
+  if (X_OAUTH_ENABLED && !row.via_x && !row.is_test) return null;
+  return row.handle;
 }
-// Resolve the acting player: session cookie wins; legacy clients may send the handle.
+// Resolve the acting player: session cookie wins; legacy clients may send the handle (only while X sign-in is off).
 async function actingHandle(req) {
   const s = await sessionHandle(req);
   if (s) return s;
+  if (X_OAUTH_ENABLED) return null;
   const b = req.body || {};
   return normHandle(b.handle || req.query.handle);
 }
@@ -231,9 +240,16 @@ async function actingHandle(req) {
 async function spinStatus(h) {
   const p = await getPlayer(h);
   const perDay = Math.max(1, await getInt('spins_per_day'));
-  // One free spin per 24 hours per handle. Double-spin bonus spins and admin test spins do not count.
+  // One free spin per 24 hours per X account (X user id when known, which also covers handles the account used before a rename), else per handle.
+  // Double-spin bonus spins and admin test spins do not count.
+  let handles = [h];
+  if (p && p.x_user_id) {
+    const hs = await db.query(
+      'SELECT handle FROM players WHERE x_user_id=$1 UNION SELECT handle FROM x_account_handles WHERE x_user_id=$1', [p.x_user_id]);
+    handles = [...new Set([h, ...hs.rows.map(x => x.handle)])];
+  }
   const r = await db.query(
-    "SELECT created_at FROM spins WHERE handle=$1 AND paid_with NOT IN ('bonus', 'test') AND is_bonus = FALSE AND created_at > now() - interval '24 hours' ORDER BY created_at ASC", [h]);
+    "SELECT created_at FROM spins WHERE handle = ANY($1::text[]) AND paid_with NOT IN ('bonus', 'test') AND is_bonus = FALSE AND created_at > now() - interval '24 hours' ORDER BY created_at ASC", [handles]);
   const used = r.rows.length;
   let nextAt = null;
   let left = Math.max(0, perDay - used);
@@ -353,6 +369,7 @@ async function registerPlayer({ handle, telegram }) {
 }
 
 app.post('/api/enter', wrap(async (req, res) => {
+  if (X_OAUTH_ENABLED) return res.status(403).json({ error: 'Please use "Sign in with X" to play.' });
   const { handle, telegram, adult } = req.body || {};
   if (adult !== true) return res.status(400).json({ error: 'You must confirm you are 18 or older.' });
   const raw = normHandle(handle);
@@ -373,7 +390,10 @@ app.post('/api/enter', wrap(async (req, res) => {
 app.get('/api/me', wrap(async (req, res) => {
   const h = await sessionHandle(req);
   // 200 with signed_in:false (not 401) so a first visit / logged-out load does not log a console error
-  if (!h || !(await getPlayer(h))) return res.json({ signed_in: false });
+  const mp = h && await getPlayer(h);
+  if (!mp) return res.json({ signed_in: false });
+  // With Sign in with X enabled, players who never signed in with X (old manual sessions) must sign in with X.
+  if (X_OAUTH_ENABLED && !mp.is_test && !mp.x_verified) return res.json({ signed_in: false });
   await db.query('UPDATE players SET last_seen=now() WHERE handle=$1', [h]);
   res.json({ profile: await profile(h), status: await spinStatus(h), payment_links: await getSetting('payment_links', '') });
 }));
@@ -399,6 +419,7 @@ app.post('/api/spin', wrap(async (req, res) => {
   const p = await getPlayer(h);
   if (!p) return res.status(403).json({ error: 'Please enter through the front door first.' });
   await db.query('UPDATE players SET last_seen=now() WHERE handle=$1', [h]);
+  if (X_OAUTH_ENABLED && !p.is_test && !p.x_verified) return res.status(401).json({ error: 'Please sign in with X again.' });
 
   const st = await spinStatus(h);
   let paidWith = 'free', isBonus = false, bonusFrom = null;
@@ -499,9 +520,48 @@ app.get('/c/:id', wrap(async (req, res) => {
 
 
 // ---------------- X OAuth 2.0 (PKCE), enabled only when env vars are set ----------------
+const xFail = code => '/?error=' + code;
+
+// Link an X account (id + current username) to a player row and return the handle to sign in.
+async function linkXAccount(xid, h) {
+  const byId = (await db.query('SELECT * FROM players WHERE x_user_id=$1 AND NOT is_test ORDER BY last_seen DESC', [xid])).rows;
+  const byHandle = await getPlayer(h);
+  let target;
+  if (byId.length) {
+    const prev = byId[0];
+    if (prev.handle === h) {
+      target = h;
+    } else if (!byHandle) {
+      // The X account changed its handle: move the player (and their spin history) to the new handle.
+      await db.query('UPDATE players SET handle=$2 WHERE handle=$1', [prev.handle, h]);
+      for (const t of ['spins', 'confessions', 'coin_ledger', 'player_sessions']) await db.query('UPDATE ' + t + ' SET handle=$2 WHERE handle=$1', [prev.handle, h]);
+      await db.query('INSERT INTO x_account_handles(x_user_id, handle) VALUES ($1,$2) ON CONFLICT DO NOTHING', [xid, prev.handle]);
+      target = h;
+    } else if (byHandle.is_test || (byHandle.x_user_id && byHandle.x_user_id !== xid)) {
+      // New handle belongs to a test player or to another X account: keep the previous row, but remember both for the 24h limit.
+      await db.query('INSERT INTO x_account_handles(x_user_id, handle) VALUES ($1,$2),($1,$3) ON CONFLICT DO NOTHING', [xid, prev.handle, h]);
+      target = prev.handle;
+    } else {
+      // New handle was typed manually before (or belonged to a released name): keep that row, carry over the old row's history link.
+      await db.query('INSERT INTO x_account_handles(x_user_id, handle) VALUES ($1,$2) ON CONFLICT DO NOTHING', [xid, prev.handle]);
+      target = h;
+    }
+  } else if (byHandle && byHandle.is_test) {
+    return null; // never sign a real X user into an admin test player
+  } else if (byHandle) {
+    target = h; // existing manual player with this handle: upgrade to X sign-in
+  } else {
+    await registerPlayer({ handle: h, telegram: null });
+    target = h;
+  }
+  await db.query('UPDATE players SET x_user_id=$2, x_verified=TRUE, last_seen=now() WHERE handle=$1', [target, xid]);
+  await db.query('INSERT INTO x_account_handles(x_user_id, handle) VALUES ($1,$2) ON CONFLICT DO NOTHING', [xid, target]);
+  return target;
+}
+
 app.get('/auth/x', wrap(async (req, res) => {
   if (!X_OAUTH_ENABLED) return res.redirect('/');
-  if (req.query.adult !== '1') return res.redirect('/?error=adult');
+  if (req.query.adult !== '1') return res.redirect(xFail('adult'));
   const state = crypto.randomBytes(16).toString('hex');
   const verifier = crypto.randomBytes(32).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
@@ -521,27 +581,48 @@ app.get('/auth/x', wrap(async (req, res) => {
 
 app.get('/auth/x/callback', wrap(async (req, res) => {
   if (!X_OAUTH_ENABLED) return res.redirect('/');
-  const { code, state } = req.query;
-  if (!code || !state) return res.redirect('/?error=x_denied');
-  const st = await db.query('SELECT * FROM oauth_states WHERE state=$1', [String(state)]);
-  if (!st.rows.length) return res.redirect('/?error=x_state');
-  await db.query('DELETE FROM oauth_states WHERE state=$1', [String(state)]);
-  const redirect = baseUrl(req) + '/auth/x/callback';
-  const body = new URLSearchParams({ grant_type: 'authorization_code', code: String(code), redirect_uri: redirect, code_verifier: st.rows[0].verifier, client_id: X_CLIENT_ID });
-  const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
-  if (X_CLIENT_SECRET) headers.Authorization = 'Basic ' + Buffer.from(X_CLIENT_ID + ':' + X_CLIENT_SECRET).toString('base64');
-  const tr = await fetch('https://api.x.com/2/oauth2/token', { method: 'POST', headers, body });
-  if (!tr.ok) { console.error('x token error', tr.status, await tr.text()); return res.redirect('/?error=x_token'); }
-  const tok = await tr.json();
-  const ur = await fetch('https://api.x.com/2/users/me', { headers: { Authorization: 'Bearer ' + tok.access_token } });
-  if (!ur.ok) { console.error('x me error', ur.status); return res.redirect('/?error=x_user'); }
-  const me = (await ur.json()).data;
-  const h = normHandle(me && me.username);
-  if (!h) return res.redirect('/?error=x_user');
-  await registerPlayer({ handle: h, telegram: null });
-  await db.query('UPDATE players SET x_user_id=$2, x_verified=TRUE WHERE handle=$1', [h, String(me.id)]);
-  await createPlayerSession(res, req, h);
-  res.redirect('/?welcome=1');
+  try {
+    const { code, state, error } = req.query;
+    if (error) {
+      console.warn('x callback: X returned error', String(error).slice(0, 60));
+      if (state) await db.query('DELETE FROM oauth_states WHERE state=$1', [String(state)]);
+      return res.redirect(xFail(error === 'access_denied' ? 'x_denied' : 'x_token'));
+    }
+    if (!code || !state) return res.redirect(xFail('x_denied'));
+    const st = await db.query("SELECT * FROM oauth_states WHERE state=$1 AND created_at > now() - interval '1 hour'", [String(state)]);
+    if (!st.rows.length) { console.warn('x callback: unknown or expired state'); return res.redirect(xFail('x_state')); }
+    await db.query('DELETE FROM oauth_states WHERE state=$1', [String(state)]);
+    const redirect = baseUrl(req) + '/auth/x/callback';
+    const body = new URLSearchParams({ grant_type: 'authorization_code', code: String(code), redirect_uri: redirect, code_verifier: st.rows[0].verifier, client_id: X_CLIENT_ID });
+    const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+    if (X_CLIENT_SECRET) headers.Authorization = 'Basic ' + Buffer.from(X_CLIENT_ID + ':' + X_CLIENT_SECRET).toString('base64');
+    let tr;
+    try { tr = await fetch('https://api.x.com/2/oauth2/token', { method: 'POST', headers, body, signal: AbortSignal.timeout(15000) }); }
+    catch (e) { console.error('x token request failed:', e.name); return res.redirect(xFail('x_token')); }
+    if (!tr.ok) {
+      let ec = '';
+      try { const j = await tr.json(); ec = String(j.error || j.title || '').slice(0, 80); } catch (e) {}
+      console.error('x token error: HTTP', tr.status, ec);
+      return res.redirect(xFail('x_token'));
+    }
+    const tok = await tr.json().catch(() => ({}));
+    if (!tok.access_token) { console.error('x token error: no access_token in response'); return res.redirect(xFail('x_token')); }
+    // Exactly one X API read per login.
+    let ur;
+    try { ur = await fetch('https://api.x.com/2/users/me', { headers: { Authorization: 'Bearer ' + tok.access_token }, signal: AbortSignal.timeout(15000) }); }
+    catch (e) { console.error('x users/me request failed:', e.name); return res.redirect(xFail('x_user')); }
+    if (!ur.ok) { console.error('x users/me error: HTTP', ur.status); return res.redirect(xFail('x_user')); }
+    const me = ((await ur.json().catch(() => ({}))) || {}).data;
+    const h = normHandle(me && me.username);
+    if (!h || !me.id) { console.error('x users/me: missing username or id'); return res.redirect(xFail('x_user')); }
+    const target = await linkXAccount(String(me.id), h);
+    if (!target) { console.warn('x callback: handle collides with a test player'); return res.redirect(xFail('x_user')); }
+    await createPlayerSession(res, req, target, true);
+    res.redirect('/?welcome=1');
+  } catch (e) {
+    console.error('x callback error:', e.message);
+    if (!res.headersSent) res.redirect(xFail('x_token'));
+  }
 }));
 
 // ---------------- Admin ----------------

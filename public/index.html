@@ -36,10 +36,12 @@
         <div class="eyebrow" style="text-align:center;margin:14px 0 0">or enter your handle</div>
       </div>
       <form id="enterForm" novalidate>
+        <div id="manualFields">
         <label class="lbl" for="handle">Your X handle</label>
         <input id="handle" type="text" placeholder="@yourhandle" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         <label class="lbl" for="telegram">Telegram <span style="text-transform:none;letter-spacing:0">(optional)</span></label>
         <input id="telegram" type="text" placeholder="@yourtelegram" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+        </div>
         <label class="check"><input id="adult" type="checkbox"> <span>I am 18 or older and I consent to play.</span></label>
         <button type="submit" class="btn primary" id="enterBtn">Enter</button>
         <div class="err" id="enterErr"></div>

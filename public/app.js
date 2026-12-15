@@ -209,6 +209,7 @@
     setErr('enterErr', '');
     if (!$('adult').checked) { setErr('enterErr', 'You must confirm you are 18 or older.'); return; }
     const handle = $('handle').value;
+    if (S.config && S.config.x_oauth) { location.href = '/auth/x?adult=1'; return; }
     if (!handle.trim()) { setErr('enterErr', 'Your X handle is required.'); return; }
     $('enterBtn').disabled = true; $('enterBtn').textContent = 'Entering…';
     try {
@@ -337,12 +338,17 @@
       S.config = await api('/api/config');
       if (S.config.x_oauth) {
         $('xLoginWrap').classList.remove('hidden');
+        // With Sign in with X, it is the only way in: hide the manual handle / Telegram fields and turn "Enter" into the X sign-in.
+        $('manualFields').classList.add('hidden');
+        const orLine = $('xLoginWrap').querySelector('.eyebrow'); if (orLine) orLine.classList.add('hidden');
+        $('xLogin').classList.remove('light'); $('xLogin').classList.add('primary');
+        $('enterBtn').classList.add('hidden');
         const upd = () => { $('xLogin').href = '/auth/x?adult=' + ($('adult').checked ? '1' : '0'); };
         $('adult').addEventListener('change', upd); upd();
         $('xLogin').addEventListener('click', e => { if (!$('adult').checked) { e.preventDefault(); setErr('enterErr', 'You must confirm you are 18 or older.'); } });
       }
     } catch (e) {}
-    const errs = { adult: 'You must confirm you are 18 or older.', x_denied: 'X sign-in was cancelled.', x_state: 'X sign-in expired. Try again.', x_token: 'X sign-in failed. Try again.', x_user: 'Could not read your X account.', test: 'Test link invalid.' };
+    const errs = { adult: 'You must confirm you are 18 or older.', x_denied: 'X sign-in was cancelled. Tap "Sign in with X" to try again.', x_state: 'Your X sign-in expired or could not be verified. Please tap "Sign in with X" again.', x_token: 'X sign-in could not be completed. Please tap "Sign in with X" again.', x_user: 'We could not read your X account. Please tap "Sign in with X" again.', test: 'Test link invalid.' };
     if (q.get('error') && errs[q.get('error')]) setErr('enterErr', errs[q.get('error')]);
     try {
       const me = await api('/api/me');
