@@ -1225,30 +1225,6 @@ app.get('/api/admin/players.csv', requireAdmin, wrap(async (req, res) => {
   res.send(lines.join('\n'));
 }));
 
-// TEMP v6 migration export (removed right after the Neon migration)
-app.get('/api/admin/db-export-v6', requireAdmin, wrap(async (req, res) => {
-  const out = { exported_at: new Date().toISOString() };
-  out.tables = (await db.query("SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') ORDER BY 1")).rows.map(r => r.name);
-  out.columns = (await db.query("SELECT table_name, column_name, ordinal_position, data_type, udt_name, is_nullable, column_default, is_identity, identity_generation FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name, ordinal_position")).rows;
-  out.constraints = (await db.query("SELECT conrelid::regclass::text AS tbl, conname, contype, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY 1,2")).rows;
-  out.indexes = (await db.query("SELECT tablename, indexname, indexdef FROM pg_indexes WHERE schemaname='public' ORDER BY 1,2")).rows;
-  out.sequences = (await db.query("SELECT sequencename, data_type, start_value, min_value, max_value, increment_by, cycle, last_value FROM pg_sequences WHERE schemaname='public'")).rows;
-  out.seq_owned = (await db.query("SELECT s.relname AS seq, t.relname AS tbl, a.attname AS col FROM pg_class s JOIN pg_depend d ON d.objid=s.oid AND d.deptype IN ('a','i') JOIN pg_class t ON t.oid=d.refobjid JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=d.refobjsubid WHERE s.relkind='S' AND s.relnamespace='public'::regnamespace")).rows;
-  out.views = (await db.query("SELECT viewname FROM pg_views WHERE schemaname='public'")).rows;
-  out.extensions = (await db.query("SELECT extname, extversion FROM pg_extension")).rows;
-  out.rows = {}; out.counts = {};
-  for (const t of out.tables) {
-    const q = '"' + t.replace(/"/g, '""') + '"';
-    out.rows[t] = (await db.query('SELECT row_to_json(x)::text AS j FROM ' + q + ' x')).rows.map(r => r.j);
-    out.counts[t] = Number((await db.query('SELECT count(*) AS n FROM ' + q)).rows[0].n);
-  }
-  res.setHeader('Cache-Control', 'no-store');
-  res.json(out);
-}));
-
-// TEMP v6: record current DATABASE_URL for fallback note (removed right after)
-app.get('/api/admin/dburl-v6', requireAdmin, (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ url: DATABASE_URL }); });
-
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 
 async function start() {
