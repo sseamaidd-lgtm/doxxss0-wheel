@@ -249,6 +249,24 @@
     catch (e) { $('tgMsg').style.color = ''; $('tgMsg').textContent = e.message; }
   };
 
+  // ---- change admin password (v6) ----
+  $('pwForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const msg = $('pwChangeMsg');
+    const show = (t, good) => { msg.style.color = good ? '#7ED9A6' : ''; msg.textContent = t; };
+    const cur = $('pw_current').value, nw = $('pw_new').value, cf = $('pw_confirm').value;
+    if (!cur) return show('Enter your current password.');
+    if (nw.length < 8) return show('New password must be at least 8 characters.');
+    if (nw !== cf) return show('New password and confirmation do not match.');
+    try {
+      await api('/api/admin/password', { method: 'POST', body: JSON.stringify({ current_password: cur, new_password: nw, confirm_password: cf }) });
+      ['pw_current', 'pw_new', 'pw_confirm'].forEach(id => { $(id).value = ''; });
+      logout(false);
+      $('loginErr').textContent = 'Password changed. Log in with your new password.';
+      $('loginErr').classList.add('show');
+    } catch (err) { show(err.message); }
+  });
+
   (async function init() {
     if (!token) return;
     try { await api('/api/admin/me'); showDash(); await loadAll(); } catch (e) {}

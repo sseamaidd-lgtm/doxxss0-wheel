@@ -281,6 +281,30 @@ function normTelegram(t) {
 const newShareId = () => crypto.randomBytes(8).toString('base64url');
 const sha256hex = s => crypto.createHash('sha256').update(s).digest('hex');
 
+// ---------------- Admin password (v6) ----------------
+// Stored as scrypt$N$r$p$salt$hash. Once a hash exists in settings (admin_password_hash), it overrides ADMIN_PASSWORD.
+const ADMIN_PW_KEY = 'admin_password_hash';
+const ADMIN_PW_MIN = 8;
+const scryptAsync = (pw, salt, N, r, p) => new Promise((res, rej) => crypto.scrypt(pw, salt, 64, { N, r, p, maxmem: 128 * N * r * 2 }, (e, k) => e ? rej(e) : res(k)));
+async function hashAdminPassword(pw) {
+  const salt = crypto.randomBytes(16), N = 16384, r = 8, p = 1;
+  const k = await scryptAsync(pw, salt, N, r, p);
+  return ['scrypt', N, r, p, salt.toString('hex'), k.toString('hex')].join('$');
+}
+async function verifyAdminPassword(pw) {
+  const stored = await getSetting(ADMIN_PW_KEY, '');
+  if (stored) {
+    const parts = stored.split('$');
+    if (parts[0] !== 'scrypt' || parts.length !== 6) return false;
+    const want = Buffer.from(parts[5], 'hex');
+    const got = await scryptAsync(pw, Buffer.from(parts[4], 'hex'), Number(parts[1]), Number(parts[2]), Number(parts[3]));
+    return !!pw && got.length === want.length && crypto.timingSafeEqual(got, want);
+  }
+  if (!ADMIN_PASSWORD) return null; // not configured
+  const a = crypto.createHash('sha256').update(pw).digest(), b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest();
+  return !!pw && crypto.timingSafeEqual(a, b);
+}
+
 // ---------------- Telegram ----------------
 function tgNotify(text) {
   if (!TG_TOKEN || !TG_CHAT) return;
@@ -563,7 +587,7 @@ const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(err => {
 });
 
 app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dirname, 'public', 'favicon.svg')));
-app.get('/healthz', (req, res) => res.send('ok'));
+app.get('/healthz', (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.status(200).type('text/plain').send('ok'); });
 
 app.get('/api/config', wrap(async (req, res) => {
   const { n, m } = await limitSettings();
@@ -895,9 +919,9 @@ app.post('/api/admin/login', wrap(async (req, res) => {
   const f = loginFails.get(ip) || { n: 0, until: 0 };
   if (f.until > Date.now()) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
   const pw = String((req.body || {}).password ?? '');
-  if (!ADMIN_PASSWORD) return res.status(500).json({ error: 'Admin password not configured' });
-  const a = crypto.createHash('sha256').update(pw).digest(), b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest();
-  if (!pw || !crypto.timingSafeEqual(a, b)) {
+  const ok = await verifyAdminPassword(pw);
+  if (ok === null) return res.status(500).json({ error: 'Admin password not configured' });
+  if (!ok) {
     f.n += 1;
     if (f.n >= 5) { f.until = Date.now() + 15 * 60e3; f.n = 0; }
     loginFails.set(ip, f);
@@ -916,6 +940,34 @@ app.post('/api/admin/logout', requireAdmin, wrap(async (req, res) => {
 }));
 
 app.get('/api/admin/me', requireAdmin, (req, res) => res.json({ ok: true }));
+
+// v6: change the admin password from the admin UI. The new password is stored hashed (scrypt) in the DB
+// and overrides ADMIN_PASSWORD. All admin sessions are invalidated, so everyone must log in again.
+const pwChangeFails = new Map();
+app.post('/api/admin/password', requireAdmin, wrap(async (req, res) => {
+  const ip = req.ip;
+  const f = pwChangeFails.get(ip) || { n: 0, until: 0 };
+  if (f.until > Date.now()) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+  const b = req.body || {};
+  const cur = typeof b.current_password === 'string' ? b.current_password : '';
+  const nw = typeof b.new_password === 'string' ? b.new_password : '';
+  const cf = typeof b.confirm_password === 'string' ? b.confirm_password : '';
+  const ok = await verifyAdminPassword(cur);
+  if (!ok) {
+    f.n += 1;
+    if (f.n >= 5) { f.until = Date.now() + 15 * 60e3; f.n = 0; }
+    pwChangeFails.set(ip, f);
+    return res.status(403).json({ error: 'Current password is wrong' });
+  }
+  pwChangeFails.delete(ip);
+  if (nw.length < ADMIN_PW_MIN) return res.status(400).json({ error: 'New password must be at least ' + ADMIN_PW_MIN + ' characters' });
+  if (nw.length > 200) return res.status(400).json({ error: 'New password must be at most 200 characters' });
+  if (nw !== cf) return res.status(400).json({ error: 'New password and confirmation do not match' });
+  if (nw === cur) return res.status(400).json({ error: 'New password must be different from the current password' });
+  await setSetting(ADMIN_PW_KEY, await hashAdminPassword(nw));
+  await db.query('DELETE FROM admin_sessions');
+  res.json({ ok: true, relogin: true });
+}));
 
 const TYPES = ['lines', 'tribute', 'giftcard', 'x_action', 'double_spin', 'confession'];
 const KINDS = ['follow', 'post', 'bio', 'dm'];
