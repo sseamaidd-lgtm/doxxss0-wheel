@@ -1246,6 +1246,9 @@ app.get('/api/admin/db-export-v6', requireAdmin, wrap(async (req, res) => {
   res.json(out);
 }));
 
+// TEMP v6: record current DATABASE_URL for fallback note (removed right after)
+app.get('/api/admin/dburl-v6', requireAdmin, (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ url: DATABASE_URL }); });
+
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 
 async function start() {
