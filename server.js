@@ -123,7 +123,7 @@ const SHORT_LABELS = {
 
 const DEFAULT_SETTINGS = {
   payment_links: '', spins_per_day: '1', spins_per_batch: '3', cooldown_minutes: '60',
-  throne_url: '', throne_links: '', unlock_price: '5', payment_platform_name: 'Throne', show_quick_unlock: '0',
+  throne_url: '', throne_links: '', unlock_price: '5', payment_platform_name: 'Throne', show_quick_unlock: '0', quick_unlock_url: '',
 };
 
 async function migrate() {
@@ -356,7 +356,7 @@ async function tributeInfo(spin) {
 }
 async function unlockInfo() {
   const cfg = await throneConfig();
-  return { unlock_price: cfg.unlock_price, unlock_price_label: '$' + fmtAmount(cfg.unlock_price), unlock_throne_url: throneLinkFor(cfg, cfg.unlock_price), platform: cfg.platform, show_quick_unlock: cfg.show_quick_unlock };
+  return { unlock_price: cfg.unlock_price, unlock_price_label: '$' + fmtAmount(cfg.unlock_price), unlock_throne_url: cleanThroneUrl(await getSetting('quick_unlock_url', '')) || null, platform: cfg.platform, show_quick_unlock: cfg.show_quick_unlock };
 }
 
 // ---------------- Status ----------------
@@ -409,7 +409,11 @@ async function spinStatus(h) {
     if (now >= unlock) left = N;
     else { left = 0; nextAt = new Date(unlock).toISOString(); retryMin = Math.max(1, Math.ceil((unlock - now) / 60e3)); }
   }
-  if (p && p.is_test) { left = 999; nextAt = null; retryMin = null; }
+  if (p && p.is_test) {
+    left = 999; nextAt = null; retryMin = null;
+    // Admin test mode only: simulate the cooldown screen (to preview the quick unlock offer). Spins stay unlimited.
+    if ((await getSetting('test_block_' + h, '')) === '1') { left = 0; nextAt = new Date(now + M * 60e3).toISOString(); retryMin = M; }
+  }
   const last = await db.query('SELECT id, challenge_type, bonus_used FROM spins WHERE handle=$1 ORDER BY id DESC LIMIT 1', [h]);
   const bonusAvailable = last.rows.length > 0 && last.rows[0].challenge_type === 'double_spin' && !last.rows[0].bonus_used;
   return { spins_left: left, next_spin_at: nextAt, retry_minutes: retryMin, spins_per_batch: N, cooldown_minutes: M, bonus_available: bonusAvailable, bonus_spin_id: bonusAvailable ? last.rows[0].id : null, ...(await unlockInfo()) };
@@ -924,6 +928,7 @@ async function allSettings() {
   out.unlock_price = Number(await getSetting('unlock_price', '5')) || 5;
   out.payment_platform_name = (await getSetting('payment_platform_name', 'Throne')).trim() || 'Throne';
   out.show_quick_unlock = (await getSetting('show_quick_unlock', '0')) === '1';
+  out.quick_unlock_url = await getSetting('quick_unlock_url', '');
   return out;
 }
 app.get('/api/admin/settings', requireAdmin, wrap(async (req, res) => {
@@ -955,6 +960,11 @@ app.put('/api/admin/settings', requireAdmin, wrap(async (req, res) => {
   if (b.payment_platform_name !== undefined) {
     const n = String(b.payment_platform_name).trim().slice(0, 30);
     await setSetting('payment_platform_name', n || 'Throne');
+  }
+  if (b.quick_unlock_url !== undefined) {
+    const u = cleanThroneUrl(b.quick_unlock_url);
+    if (u === null) return res.status(400).json({ error: 'Quick unlock URL must be a valid https link, e.g. https://throne.com/yourname' });
+    await setSetting('quick_unlock_url', u);
   }
   if (b.show_quick_unlock !== undefined) await setSetting('show_quick_unlock', (b.show_quick_unlock === true || b.show_quick_unlock === '1' || b.show_quick_unlock === 'true' || b.show_quick_unlock === 'on') ? '1' : '0');
   if (b.unlock_price !== undefined && b.unlock_price !== '') {
@@ -988,6 +998,7 @@ async function deletePlayer(h) {
   await db.query('DELETE FROM spin_unlocks WHERE handle=$1', [h]);
   await db.query('DELETE FROM player_sessions WHERE handle=$1', [h]);
   await db.query('DELETE FROM settings WHERE key=$1', ['test_force_' + h]);
+  await db.query('DELETE FROM settings WHERE key=$1', ['test_block_' + h]);
   const b = await db.query('DELETE FROM players WHERE handle=$1', [h]);
   return { spins_deleted: a.rowCount, players_deleted: b.rowCount };
 }
@@ -1045,6 +1056,14 @@ app.get('/api/test-login', wrap(async (req, res) => {
   if (!r.rows.length) return res.redirect('/?error=test');
   res.cookie('dox_sid', t, { httpOnly: true, sameSite: 'lax', secure: isSecure(req), maxAge: 7 * 86400e3, path: '/' });
   res.redirect('/');
+}));
+app.post('/api/admin/test-player/:handle/block', requireAdmin, wrap(async (req, res) => {
+  const h = normHandle(req.params.handle);
+  const p = h && await getPlayer(h);
+  if (!p || !p.is_test) return res.status(404).json({ error: 'Test player not found' });
+  if ((req.body || {}).blocked) await setSetting('test_block_' + h, '1');
+  else await db.query('DELETE FROM settings WHERE key=$1', ['test_block_' + h]);
+  res.json({ ok: true, status: await spinStatus(h) });
 }));
 app.post('/api/admin/test-player/:handle/force', requireAdmin, wrap(async (req, res) => {
   const h = normHandle(req.params.handle);

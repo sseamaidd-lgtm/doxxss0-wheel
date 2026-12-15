@@ -192,17 +192,17 @@
     if (!blocked) return;
     const price = st.unlock_price_label || '$5';
     const handle = p.handle || '';
-    const plat = st.platform || 'Throne';
-    $('skipText').textContent = "Can't wait? Send " + price + " on " + plat + ", then DM @Doxxss0 the proof to unlock now";
+    const plat = 'Throne'; // quick unlock goes through Throne only
+    $('skipText').textContent = "Can't wait? Send " + price + " on Throne, then DM @Doxxss0 the proof to unlock now";
     const tb = $('skipThrone');
     if (st.unlock_throne_url) {
-      tb.outerHTML = '<a class="btn primary sm" id="skipThrone" target="_blank" rel="noopener noreferrer" href="' + esc(st.unlock_throne_url) + '">Send ' + esc(price) + ' on ' + esc(plat) + '</a>';
+      tb.outerHTML = '<a class="btn primary sm" id="skipThrone" target="_blank" rel="noopener noreferrer" href="' + esc(st.unlock_throne_url) + '">Send ' + esc(price) + ' on Throne</a>';
+      $('skipSoon').classList.add('hidden');
     } else {
-      tb.outerHTML = '<button class="btn primary sm" id="skipThrone" disabled>Send ' + esc(price) + ' on ' + esc(plat) + '</button>';
-      $('skipSoon').textContent = plat + ' link coming soon';
+      tb.outerHTML = '<button class="btn primary sm" id="skipThrone" disabled>Send ' + esc(price) + ' on Throne</button>';
+      $('skipSoon').textContent = 'Throne link coming soon';
       $('skipSoon').classList.remove('hidden');
     }
-    if (st.unlock_throne_url) $('skipSoon').classList.add('hidden');
     $('skipDm').href = DM_URL;
     $('skipDm').dataset.text = 'Hi Dox, ' + handle + ' here. I sent ' + price + ' on ' + plat + ' to skip the wait. Unlock me.';
   }

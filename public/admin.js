@@ -221,13 +221,14 @@
     $('s_unlock_price').value = s.unlock_price ?? 5;
     $('s_platform').value = s.payment_platform_name || 'Throne';
     $('s_show_quick_unlock').checked = !!s.show_quick_unlock;
+    $('s_quick_unlock_url').value = s.quick_unlock_url || '';
     INTS.forEach(k => { $('s_' + k).value = s[k]; });
     $('i_tg').textContent = s.telegram_configured ? 'Connected' : 'Not configured';
     $('i_x').textContent = s.x_oauth_enabled ? 'Enabled' : 'Disabled (handle entry only)';
   }
   $('setForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const body = { payment_links: $('s_pay').value, throne_url: $('s_throne_url').value, throne_links: $('s_throne_links').value, unlock_price: $('s_unlock_price').value, payment_platform_name: $('s_platform').value, show_quick_unlock: $('s_show_quick_unlock').checked };
+    const body = { payment_links: $('s_pay').value, throne_url: $('s_throne_url').value, throne_links: $('s_throne_links').value, unlock_price: $('s_unlock_price').value, payment_platform_name: $('s_platform').value, show_quick_unlock: $('s_show_quick_unlock').checked, quick_unlock_url: $('s_quick_unlock_url').value };
     INTS.forEach(k => { body[k] = $('s_' + k).value; });
     try {
       await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify(body) });
