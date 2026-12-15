@@ -127,6 +127,7 @@ input::placeholder,textarea::placeholder{color:var(--dim)}
 .line-target{font-family:var(--serif);font-style:italic;font-size:21px;text-align:center;color:var(--text);background:var(--inset);border:1px solid var(--border);padding:12px;border-radius:12px}
 .counter{display:flex;justify-content:space-between;align-items:baseline;margin:10px 0 6px;font-size:13px;color:var(--muted)}
 .counter b{font-family:var(--serif);font-weight:400;font-size:26px;color:var(--text)}
+.paper-note{text-align:center;margin:4px 0;color:var(--text);font-size:14px}
 .progress{height:6px;background:var(--inset);border:1px solid var(--border);border-radius:4px;overflow:hidden;margin-bottom:10px}
 .progress>div{height:100%;background:linear-gradient(90deg,var(--red-deep),var(--red-soft));width:0;transition:width .2s}
 .share{margin-top:14px;border-top:1px solid var(--border);padding-top:14px}

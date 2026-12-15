@@ -6,8 +6,7 @@
   let challenges = [], players = [], sortKey = 'last_seen', sortDir = -1, testHandle = null;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = d => d ? new Date(d).toLocaleString() : '';
-  const RANKS = ['Pig', 'Paypig', 'Wallet', 'Devoted Wallet', 'Owned'];
-  const INTS = ['spins_per_day', 'coins_daily', 'coins_streak_bonus', 'coins_streak_cap', 'coins_spin', 'coins_mission', 'coins_referral', 'cost_extra_spin', 'cost_dm', 'cost_confession'];
+  const INTS = ['spins_per_day'];
 
   async function api(url, opts = {}) {
     const res = await fetch(url, Object.assign({}, opts, { headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token } }));
@@ -43,14 +42,14 @@
     document.querySelectorAll('.tabs button[data-tab]').forEach(x => x.classList.remove('on'));
     b.classList.add('on');
     $('tab-' + b.dataset.tab).classList.remove('hidden');
-    const reload = { challenges: loadChallenges, players: loadPlayers, spins: loadSpins, confessions: loadConfessions, referrals: loadReferrals, settings: loadSettings }[b.dataset.tab];
+    const reload = { challenges: loadChallenges, players: loadPlayers, spins: loadSpins, confessions: loadConfessions, settings: loadSettings }[b.dataset.tab];
     if (reload) reload().catch(() => {});
   });
   document.querySelector('.tabs button[data-tab=challenges]').classList.add('on');
 
   async function loadAll() {
     await loadChallenges();
-    await Promise.all([loadPlayers(), loadSpins(), loadConfessions(), loadReferrals(), loadSettings()]);
+    await Promise.all([loadPlayers(), loadSpins(), loadConfessions(), loadSettings()]);
   }
 
   // ---- challenges ----
@@ -62,7 +61,7 @@
       if (c.type === 'lines') det = '"' + esc(c.line_text) + '" × ' + c.repeat_count;
       else if (c.type === 'tribute' || c.type === 'giftcard') det = esc(c.amount_text);
       else if (c.type === 'x_action') det = esc(c.x_action_kind) + (c.x_text ? ': ' + esc(c.x_text) : '');
-      return '<tr><td><span class="pill">' + esc(c.wheel) + '</span></td><td>' + c.sort_order + '</td><td><strong>' + esc(c.title) + '</strong> <span class="muted">(' + esc(c.short_label || '') + ')</span><br><span class="muted small">' + esc(c.description) + '</span></td><td>' + c.type + '</td><td>' + det + '</td><td>' + c.weight + '</td>' +
+      return '<tr><td>' + c.sort_order + '</td><td><strong>' + esc(c.title) + '</strong> <span class="muted">(' + esc(c.short_label || '') + ')</span><br><span class="muted small">' + esc(c.description) + '</span></td><td>' + c.type + '</td><td>' + det + '</td><td>' + c.weight + '</td>' +
         '<td><span class="pill ' + (c.active ? 'on' : 'off') + '">' + (c.active ? 'active' : 'off') + '</span></td>' +
         '<td class="row-actions"><button class="btn ghost" data-edit="' + c.id + '">Edit</button><button class="btn ghost" data-toggle="' + c.id + '">' + (c.active ? 'Disable' : 'Enable') + '</button><button class="btn ghost" data-del="' + c.id + '">Delete</button></td></tr>';
     }).join('');
@@ -93,7 +92,6 @@
     $('c_id').value = c ? c.id : '';
     $('c_title').value = c ? c.title : '';
     $('c_short').value = c && c.short_label ? c.short_label : '';
-    $('c_wheel').value = c ? c.wheel : 'soft';
     $('c_type').value = c ? c.type : 'tribute';
     $('c_desc').value = c ? c.description : '';
     $('c_line').value = c && c.line_text ? c.line_text : '';
@@ -112,7 +110,7 @@
   $('chForm').addEventListener('submit', async e => {
     e.preventDefault();
     const body = {
-      title: $('c_title').value, short_label: $('c_short').value, wheel: $('c_wheel').value, type: $('c_type').value, description: $('c_desc').value,
+      title: $('c_title').value, short_label: $('c_short').value, type: $('c_type').value, description: $('c_desc').value,
       line_text: $('c_line').value, repeat_count: $('c_repeat').value, amount_text: $('c_amount').value,
       x_action_kind: $('c_kind').value, x_text: $('c_xtext').value, weight: $('c_weight').value,
       sort_order: $('c_order').value, active: $('c_active').checked,
@@ -137,30 +135,18 @@
     const tb = $('plTable').querySelector('tbody');
     tb.innerHTML = list.map(p =>
       '<tr><td><a href="https://x.com/' + esc(p.handle) + '" target="_blank" rel="noopener">@' + esc(p.handle) + '</a>' + (p.is_test ? ' <span class="pill test">test</span>' : '') + (p.x_verified ? ' <span class="pill on">X verified</span>' : '') + '</td>' +
-      '<td>' + esc(p.telegram) + '</td><td>' + esc(p.rank_name) + '</td><td>' + p.coins + '</td><td>' + p.coins_earned + '</td><td>' + p.streak + '</td><td>' + p.spins_count + '</td><td>' + p.completed_count + '</td>' +
-      '<td>' + (p.referred_by ? '@' + esc(p.referred_by) : '') + '</td><td>' + p.referrals + '</td><td>' + fmt(p.last_seen) + '</td><td>' + esc(p.challenges_landed) + '</td>' +
-      '<td class="row-actions"><button class="btn ghost" data-coins="' + esc(p.handle) + '">Coins</button><button class="btn ghost" data-rank="' + esc(p.handle) + '">Rank</button><button class="btn ghost" data-delplayer="' + esc(p.handle) + '">Delete</button></td></tr>').join('')
-      || '<tr><td colspan="13" class="muted">No players yet.</td></tr>';
+      '<td>' + esc(p.telegram) + '</td><td>' + p.spins_count + '</td><td>' + p.completed_count + '</td>' +
+      '<td>' + fmt(p.last_seen) + '</td><td>' + esc(p.challenges_landed) + '</td>' +
+      '<td class="row-actions"><button class="btn ghost" data-delplayer="' + esc(p.handle) + '">Delete</button></td></tr>').join('')
+      || '<tr><td colspan="7" class="muted">No players yet.</td></tr>';
     tb.querySelectorAll('[data-delplayer]').forEach(b => b.onclick = async () => {
       if (!confirm('Delete @' + b.dataset.delplayer + ' and all their spins?')) return;
       try { await api('/api/admin/players/' + encodeURIComponent(b.dataset.delplayer), { method: 'DELETE' }); await loadPlayers(); await loadSpins(); } catch (e) { alert(e.message); }
     });
-    tb.querySelectorAll('[data-coins]').forEach(b => b.onclick = async () => {
-      const v = prompt('Adjust coins for @' + b.dataset.coins + '.\nEnter +10 or -10 to adjust, or =50 to set the balance to 50.');
-      if (v == null || !v.trim()) return;
-      const s = v.trim();
-      const body = s.startsWith('=') ? { set: parseInt(s.slice(1), 10) } : { delta: parseInt(s, 10) };
-      try { await api('/api/admin/players/' + encodeURIComponent(b.dataset.coins) + '/coins', { method: 'POST', body: JSON.stringify(body) }); await loadPlayers(); } catch (e) { alert(e.message); }
-    });
-    tb.querySelectorAll('[data-rank]').forEach(b => b.onclick = async () => {
-      const v = prompt('Set rank for @' + b.dataset.rank + ':\n' + RANKS.map((r, i) => i + ' = ' + r).join('\n'));
-      if (v == null || v.trim() === '') return;
-      try { await api('/api/admin/players/' + encodeURIComponent(b.dataset.rank) + '/rank', { method: 'POST', body: JSON.stringify({ rank: parseInt(v, 10) }) }); await loadPlayers(); } catch (e) { alert(e.message); }
-    });
   }
   document.querySelectorAll('#plTable th[data-k]').forEach(th => th.onclick = () => {
     const k = th.dataset.k;
-    if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = ['spins_count', 'completed_count', 'last_seen', 'coins', 'coins_earned', 'rank'].includes(k) ? -1 : 1; }
+    if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = ['spins_count', 'completed_count', 'last_seen'].includes(k) ? -1 : 1; }
     renderPlayers();
   });
   $('csvBtn').onclick = async () => {
@@ -177,7 +163,7 @@
   async function loadSpins() {
     const spins = (await api('/api/admin/spins')).spins;
     $('spTable').querySelector('tbody').innerHTML = spins.map(s =>
-      '<tr><td>' + s.id + '</td><td>' + fmt(s.created_at) + '</td><td>@' + esc(s.handle) + (s.is_test ? ' <span class="pill test">test</span>' : '') + '</td><td>' + esc(s.wheel) + '</td><td>' + esc(s.challenge_title) + '</td><td>' + esc(s.paid_with) + '</td><td>' + (s.completed ? '✓' : '') + '</td><td>' + (s.share_id ? '<a href="/c/' + esc(s.share_id) + '" target="_blank">card</a>' : '') + '</td></tr>').join('')
+      '<tr><td>' + s.id + '</td><td>' + fmt(s.created_at) + '</td><td>@' + esc(s.handle) + (s.is_test ? ' <span class="pill test">test</span>' : '') + '</td><td>' + esc(s.challenge_title) + '</td><td>' + esc(s.challenge_type) + (s.is_bonus ? ' (bonus)' : '') + '</td><td>' + (s.completed ? '✓' : '') + '</td><td>' + (s.share_id ? '<a href="/c/' + esc(s.share_id) + '" target="_blank">card</a>' : '') + '</td></tr>').join('')
       || '<tr><td colspan="8" class="muted">No spins yet.</td></tr>';
   }
 
@@ -193,24 +179,16 @@
     });
   }
 
-  // ---- referrals ----
-  async function loadReferrals() {
-    const list = (await api('/api/admin/referrals')).referrals;
-    $('refTable').querySelector('tbody').innerHTML = list.map(r =>
-      '<tr><td>@' + esc(r.handle) + (r.is_test ? ' <span class="pill test">test</span>' : '') + '</td><td>@' + esc(r.referred_by) + '</td><td>' + fmt(r.created_at) + '</td></tr>').join('')
-      || '<tr><td colspan="3" class="muted">No referrals yet.</td></tr>';
-  }
-
   // ---- test mode ----
   function fillForceSelect() {
-    $('t_force').innerHTML = '<option value="">Random (no forcing)</option>' + challenges.map(c => '<option value="' + c.id + '">' + esc(c.wheel) + ' · ' + esc(c.title) + ' (' + c.type + ')</option>').join('');
+    $('t_force').innerHTML = '<option value="">Random (no forcing)</option>' + challenges.map(c => '<option value="' + c.id + '">' + esc(c.title) + ' (' + c.type + ')</option>').join('');
   }
   $('t_create').onclick = async () => {
     try {
-      const d = await api('/api/admin/test-player', { method: 'POST', body: JSON.stringify({ handle: $('t_handle').value, rank: $('t_rank').value }) });
+      const d = await api('/api/admin/test-player', { method: 'POST', body: JSON.stringify({ handle: $('t_handle').value }) });
       testHandle = d.handle.replace(/^@/, '');
       $('t_result').classList.remove('hidden');
-      $('t_name').textContent = d.handle + ' · ' + d.profile.rank_name;
+      $('t_name').textContent = d.handle;
       $('t_link').href = d.url;
       fillForceSelect();
       $('t_force').value = d.force || '';
@@ -234,13 +212,12 @@
     const s = await api('/api/admin/settings');
     $('s_pay').value = s.payment_links || '';
     INTS.forEach(k => { $('s_' + k).value = s[k]; });
-    $('s_rank_costs').value = s.rank_costs;
     $('i_tg').textContent = s.telegram_configured ? 'Connected' : 'Not configured';
     $('i_x').textContent = s.x_oauth_enabled ? 'Enabled' : 'Disabled (handle entry only)';
   }
   $('setForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const body = { payment_links: $('s_pay').value, rank_costs: $('s_rank_costs').value };
+    const body = { payment_links: $('s_pay').value };
     INTS.forEach(k => { body[k] = $('s_' + k).value; });
     try {
       await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify(body) });

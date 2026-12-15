@@ -2,11 +2,11 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const S = {
-    profile: null, status: null, prices: null, config: null, paymentLinks: '',
-    wheels: { soft: [], hard: [], ruin: [] }, wheel: 'soft', rotation: 0, spinning: false,
-    current: null, view: 'wheel', ref: null,
+    profile: null, status: null, config: null, paymentLinks: '',
+    challenges: [], rotation: 0, spinning: false,
+    current: null, view: 'wheel',
   };
-  const WHEEL_COLORS = { soft: ['#1A1C22', '#5A0C18'], hard: ['#1A1C22', '#8E0E22'], ruin: ['#16181D', '#B8102B'] };
+  const WHEEL_COLORS = ['#1A1C22', '#5A0C18'];
 
   async function api(url, opts = {}) {
     let res;
@@ -32,18 +32,12 @@
     const t = $('toast'); t.textContent = msg; t.classList.add('on');
     clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3200);
   }
-  const ls = {
-    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
-  };
 
   // ---------- header / profile ----------
   function applyProfile(p) {
     if (!p) return;
     S.profile = p;
-    $('hdrRank').textContent = p.rank_name;
-    $('hdrCoins').textContent = p.coins;
-    renderWheelTabs();
+    $('hdrHandle').textContent = p.handle + (p.is_test ? ' (test)' : '');
     if (S.view === 'profile') renderProfile();
   }
 
@@ -51,20 +45,19 @@
     $('landing').classList.add('hidden');
     $('hdrChips').classList.remove('hidden');
     $('nav').classList.remove('hidden');
-    showView(location.pathname === '/leaderboard' ? 'board' : 'wheel');
+    showView('wheel');
   }
   function showLanding() {
     $('landing').classList.remove('hidden');
-    ['wheel', 'board', 'profile'].forEach(v => $('view-' + v).classList.add('hidden'));
+    ['wheel', 'profile'].forEach(v => $('view-' + v).classList.add('hidden'));
     $('hdrChips').classList.add('hidden');
     $('nav').classList.add('hidden');
   }
   function showView(v) {
     S.view = v;
-    ['wheel', 'board', 'profile'].forEach(x => $('view-' + x).classList.toggle('hidden', x !== v));
+    ['wheel', 'profile'].forEach(x => $('view-' + x).classList.toggle('hidden', x !== v));
     document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
     if (v === 'wheel') { drawWheel(); updateSpinButton(); }
-    if (v === 'board') loadBoard();
     if (v === 'profile') renderProfile();
   }
   document.querySelectorAll('#nav button').forEach(b => b.addEventListener('click', () => {
@@ -72,26 +65,9 @@
     showView(b.dataset.view);
   }));
 
-  // ---------- wheels ----------
-  function renderWheelTabs() {
-    const p = S.profile; if (!p) return;
-    $('wheelTabs').innerHTML = p.wheels.map(w => {
-      const locked = !w.unlocked;
-      return '<button data-wheel="' + w.id + '" class="' + (S.wheel === w.id ? 'on ' : '') + (locked ? 'locked' : '') + '">' +
-        (locked ? '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>' : '') +
-        esc(w.name) + '</button>';
-    }).join('');
-    $('wheelTabs').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-      const w = p.wheels.find(x => x.id === b.dataset.wheel);
-      if (!w.unlocked) { toast('The ' + w.name + ' wheel unlocks at rank ' + w.unlock_rank_name + '.'); return; }
-      S.wheel = w.id; S.rotation = 0;
-      renderWheelTabs(); drawWheel();
-    }));
-  }
-
   const canvas = $('wheel');
   const ctx = canvas.getContext('2d');
-  function currentChallenges() { return S.wheels[S.wheel] || []; }
+  function currentChallenges() { return S.challenges || []; }
 
   function drawWheel() {
     const list = currentChallenges();
@@ -113,7 +89,7 @@
       ctx.fillText('This wheel is empty', cx, cy);
       return;
     }
-    const cols = WHEEL_COLORS[S.wheel] || WHEEL_COLORS.soft;
+    const cols = WHEEL_COLORS;
     const seg = Math.PI * 2 / n;
     for (let i = 0; i < n; i++) {
       const a0 = -Math.PI / 2 + i * seg + S.rotation;
@@ -170,9 +146,9 @@
     requestAnimationFrame(frame);
   }
 
-  async function loadWheels() {
+  async function loadChallenges() {
     const d = await api('/api/challenges');
-    S.wheels = d.wheels || { soft: d.challenges || [] };
+    S.challenges = d.challenges || [];
     S.paymentLinks = d.payment_links || '';
     drawWheel();
   }
@@ -185,7 +161,7 @@
   }
 
   function updateSpinButton() {
-    const st = S.status || {}, p = S.profile || {}, pr = S.prices || {};
+    const st = S.status || {}, p = S.profile || {};
     const btn = $('spinBtn');
     btn.dataset.mode = '';
     if (st.bonus_available) {
@@ -196,13 +172,10 @@
       $('spinMsg').textContent = 'Test mode: unlimited spins.';
     } else if ((st.spins_left ?? 1) > 0) {
       btn.disabled = false; btn.textContent = 'Spin';
-      $('spinMsg').innerHTML = 'Free spin available' + (p.streak ? ' &middot; streak <b>' + p.streak + '</b> day' + (p.streak > 1 ? 's' : '') + '</b>' : '');
-    } else if ((p.coins ?? 0) >= (pr.extra_spin ?? 20)) {
-      btn.disabled = false; btn.textContent = 'Extra spin · ' + pr.extra_spin + ' coins'; btn.dataset.mode = 'paid';
-      $('spinMsg').textContent = st.next_spin_at ? 'Next free spin in ' + fmtLeft(st.next_spin_at) + '.' : '';
+      $('spinMsg').textContent = 'Free spin available';
     } else {
       btn.disabled = true; btn.textContent = 'Come back later';
-      $('spinMsg').textContent = (st.next_spin_at ? 'Next free spin in ' + fmtLeft(st.next_spin_at) + '. ' : '') + 'Extra spin costs ' + pr.extra_spin + ' coins.';
+      $('spinMsg').textContent = 'You already used your spin for today.' + (st.next_spin_at ? ' Next spin in ' + fmtLeft(st.next_spin_at) + '.' : '');
     }
   }
 
@@ -214,10 +187,8 @@
     btn.disabled = true;
     closeSheet();
     try {
-      await loadWheels();
-      const d = await api('/api/spin', { method: 'POST', body: JSON.stringify({ wheel: S.wheel, bonus: mode === 'bonus', paid: mode === 'paid' }) });
-      if (d.wheel && d.wheel !== S.wheel && S.wheels[d.wheel]) { S.wheel = d.wheel; renderWheelTabs(); }
-      // if forced challenge not on this wheel, just land on index 0
+      await loadChallenges();
+      const d = await api('/api/spin', { method: 'POST', body: JSON.stringify({ bonus: mode === 'bonus' }) });
       animateTo(Math.max(0, d.index), () => {
         S.status = d; S.current = d;
         applyProfile(d.profile);
@@ -227,7 +198,7 @@
       });
     } catch (err) {
       S.spinning = false;
-      if (err.status === 429) { S.status = Object.assign({}, S.status, { spins_left: 0, next_spin_at: err.data.next_spin_at }); updateSpinButton(); }
+      if (err.status === 429) { S.status = Object.assign({}, S.status, { spins_left: 0, next_spin_at: err.data.next_spin_at }); updateSpinButton(); $('spinMsg').textContent = err.message; }
       else { btn.disabled = false; $('spinMsg').textContent = err.message; }
     }
   });
@@ -241,13 +212,11 @@
     if (!handle.trim()) { setErr('enterErr', 'Your X handle is required.'); return; }
     $('enterBtn').disabled = true; $('enterBtn').textContent = 'Entering…';
     try {
-      const d = await api('/api/enter', { method: 'POST', body: JSON.stringify({ handle, telegram: $('telegram').value, adult: true, ref: S.ref }) });
-      S.status = d.status; S.prices = d.prices; S.paymentLinks = d.payment_links || '';
+      const d = await api('/api/enter', { method: 'POST', body: JSON.stringify({ handle, telegram: $('telegram').value, adult: true }) });
+      S.status = d.status; S.paymentLinks = d.payment_links || '';
       applyProfile(d.profile);
-      ls.set('dx_ref_used', '1');
-      await loadWheels();
+      await loadChallenges();
       showApp();
-      if (d.daily) toast('Day ' + d.daily.streak + ' streak · +' + d.daily.coins + ' coins');
     } catch (err) { setErr('enterErr', err.message || 'Something went wrong. Please try again.'); }
     finally { $('enterBtn').disabled = false; $('enterBtn').textContent = 'Enter'; }
   });
@@ -296,11 +265,10 @@
   }
 
   function openResult(d) {
-    const c = d.challenge, pr = S.prices || {};
+    const c = d.challenge;
     $('rTitle').textContent = c.title;
     $('rDesc').textContent = c.description || '';
     $('rEyebrow').textContent = d.is_bonus ? 'Bonus spin' : 'The wheel decided';
-    $('rEarned').innerHTML = d.coins_earned_spin ? '<span class="earned">+' + d.coins_earned_spin + ' coins</span>' : '';
     const body = $('rBody');
     body.innerHTML = '';
     const add = html => { const t = document.createElement('template'); t.innerHTML = html; body.appendChild(t.content); };
@@ -308,41 +276,11 @@
     setupShare(d);
 
     if (c.type === 'lines') {
+      // Lines are done on paper: write the sentence by hand, photograph it, send the photo by DM on X.
       add('<div class="line-target">' + esc(c.line_text) + '</div>' +
-        '<div class="counter"><span>Type it exactly. A mistake resets you.</span><span><b id="linesDone">0</b> / ' + c.repeat_count + '</span></div>' +
-        '<div class="progress"><div id="linesBar"></div></div>' +
-        '<form id="lineForm" autocomplete="off"><input id="lineInput" type="text" placeholder="Type the line, then press Enter" autocapitalize="off" autocorrect="off" spellcheck="false">' +
-        '<div style="margin-top:10px"><button type="submit" class="btn primary sm">Submit line</button></div><div class="err" id="lineMsg"></div></form>');
-      const form = $('lineForm'), input = $('lineInput');
-      // Lines are checked one at a time, in order, so fast typing (next line submitted
-      // before the previous answer arrived) never loses or reorders a line.
-      let lineQueue = Promise.resolve();
-      let linesFinished = false;
-      async function checkLine(text) {
-        if (linesFinished) return;
-        try {
-          const r = await api('/api/spin/' + d.spin_id + '/line', { method: 'POST', body: JSON.stringify({ text }) });
-          if (linesFinished) return;
-          $('linesDone').textContent = r.lines_done;
-          $('linesBar').style.width = (100 * r.lines_done / r.repeat_count) + '%';
-          if (!r.ok) { setErr('lineMsg', 'Wrong. Start again from zero.'); input.focus(); return; }
-          setErr('lineMsg', '');
-          if (r.completed) {
-            linesFinished = true;
-            if (r.profile) applyProfile(r.profile);
-            form.innerHTML = '<div class="ok" style="text-align:center;font-weight:600">Lines completed.' + (r.coins_awarded ? ' +' + r.coins_awarded + ' coins' : '') + '</div>';
-          } else input.focus();
-        } catch (err) { setErr('lineMsg', err.message); }
-      }
-      form.addEventListener('submit', ev => {
-        ev.preventDefault();
-        const text = input.value;
-        if (!text.trim() || linesFinished) return;
-        // Clear right away so the next line typed while this one is being checked is not wiped
-        // (or glued to the previous one) when the response arrives.
-        input.value = '';
-        lineQueue = lineQueue.then(() => checkLine(text));
-      });
+        '<div class="counter"><span>Write it by hand</span><span><b>' + esc(c.repeat_count) + '</b> times</span></div>' +
+        '<p class="paper-note">Write this sentence ' + esc(c.repeat_count) + ' times by hand on a sheet of paper. Take a photo of the paper and send the photo to @Doxxss0 by DM on X.</p>' +
+        '<a class="btn light sm" id="linesDm" target="_blank" rel="noopener" href="' + DM_URL + '">DM @Doxxss0</a>');
     } else if (c.type === 'confession') {
       add('<textarea id="confSpinText" rows="4" placeholder="Write your confession. Only Dox will read it."></textarea>' +
         '<button class="btn primary sm" id="confSpinSend">Send to Dox</button><div class="err" id="confSpinMsg"></div>');
@@ -352,7 +290,7 @@
           if (r.profile) applyProfile(r.profile);
           $('confSpinSend').disabled = true;
           setErr('confSpinMsg', '');
-          toast('Confession sent. Only Dox will read it.' + (r.coins_awarded ? ' +' + r.coins_awarded + ' coins' : ''));
+          toast('Confession sent. Only Dox will read it.');
         } catch (err) { setErr('confSpinMsg', err.message); }
       });
     } else {
@@ -378,92 +316,28 @@
         const r = await api('/api/spin/' + d.spin_id + '/complete', { method: 'POST', body: '{}' });
         did.disabled = true; did.textContent = 'Done';
         if (r.profile) applyProfile(r.profile);
-        if (r.coins_awarded) toast('Mission completed · +' + r.coins_awarded + ' coins');
       } catch (err) { setErr('doneMsg', err.message); }
     });
     const bs = $('bonusSpin');
     if (bs) bs.addEventListener('click', () => { closeSheet(); $('spinBtn').click(); });
   }
 
-  // ---------- leaderboard ----------
-  async function loadBoard() {
-    try {
-      const d = await api('/api/leaderboard');
-      const me = S.profile ? S.profile.handle : null;
-      $('boardList').innerHTML = d.leaders.map(l =>
-        '<div class="item' + (l.position === 1 ? ' top1' : '') + '"' + (l.handle === me ? ' style="border-color:rgba(200,16,46,.6)"' : '') + '>' +
-        '<div class="pos">' + l.position + '</div>' +
-        '<div class="grow"><div class="h">' + esc(l.handle) + '</div><div class="s">' + esc(l.rank_name) + ' &middot; ' + l.missions + ' mission' + (l.missions === 1 ? '' : 's') + (l.streak > 1 ? ' &middot; ' + l.streak + ' day streak' : '') + '</div></div>' +
-        '<div class="v">' + l.coins_earned + '</div></div>').join('') || '<p class="muted" style="text-align:center">No players yet. Be the first.</p>';
-    } catch (e) { $('boardList').innerHTML = '<p class="err show">' + esc(e.message) + '</p>'; }
-  }
-
   // ---------- profile ----------
   function renderProfile() {
-    const p = S.profile, pr = S.prices || {};
+    const p = S.profile;
     if (!p) return;
     $('pHandle').textContent = p.handle + (p.is_test ? '  (test)' : '');
-    $('pRank').textContent = p.rank_name;
-    $('pCoins').textContent = p.coins;
-    $('rankTrack').innerHTML = [0, 1, 2, 3, 4].map(i => '<i class="' + (i <= p.rank ? 'on' : '') + '"></i>').join('');
-    const rb = $('rankUpBtn');
-    if (p.next_rank_name) {
-      rb.textContent = 'Rank up to ' + p.next_rank_name + ' · ' + p.next_rank_cost + ' coins';
-      rb.disabled = !p.is_test && p.coins < p.next_rank_cost;
-    } else { rb.textContent = 'Highest rank reached'; rb.disabled = true; }
-    $('pStreak').textContent = p.streak;
-    $('pDone').textContent = p.missions_done;
-    $('pRefs').textContent = p.referrals;
-    $('refReward').textContent = pr.referral ?? 25;
-    $('refLink').value = location.origin + '/?ref=' + p.ref_code;
-    $('begBtn').textContent = p.dm_unlocked ? 'Message Dox' : 'Unlock message Dox · ' + (pr.dm ?? 15) + ' coins';
-    $('confessBtn').textContent = 'Confess to Dox · ' + (pr.confession ?? 20) + ' coins';
   }
-  $('rankUpBtn').addEventListener('click', async () => {
-    setErr('rankMsg', '');
-    try {
-      const r = await api('/api/rank-up', { method: 'POST', body: '{}' });
-      applyProfile(r.profile);
-      toast('You are now ' + r.profile.rank_name);
-      renderWheelTabs();
-    } catch (e) { setErr('rankMsg', e.message); }
-  });
-  $('copyRef').addEventListener('click', async () => {
-    const v = $('refLink').value;
-    try { await navigator.clipboard.writeText(v); toast('Referral link copied'); }
-    catch (e) { $('refLink').select(); toast('Copy the selected link'); }
-  });
-  $('begBtn').addEventListener('click', async () => {
-    setErr('profMsg', '');
-    try {
-      await api('/api/unlock-dm', { method: 'POST', body: '{}' });
-      const me = await api('/api/me'); applyProfile(me.profile);
-      window.open('https://x.com/Doxxss0', '_blank', 'noopener');
-    } catch (e) { setErr('profMsg', e.message); }
-  });
-  $('confessBtn').addEventListener('click', () => { $('confessBox').classList.toggle('hidden'); });
-  $('confessSend').addEventListener('click', async () => {
-    setErr('profMsg', '');
-    try {
-      const r = await api('/api/confession', { method: 'POST', body: JSON.stringify({ text: $('confessText').value }) });
-      $('confessText').value = '';
-      $('confessBox').classList.add('hidden');
-      if (r.profile) applyProfile(r.profile);
-      toast('Confession sent. Only Dox will read it.');
-    } catch (e) { setErr('profMsg', e.message); }
-  });
 
   // ---------- init ----------
   (async function init() {
     const q = new URLSearchParams(location.search);
-    if (q.get('ref')) { S.ref = q.get('ref'); ls.set('dx_ref', S.ref); }
-    else S.ref = ls.get('dx_ref');
     if (q.get('test')) { location.replace('/api/test-login?t=' + encodeURIComponent(q.get('test'))); return; }
     try {
       S.config = await api('/api/config');
       if (S.config.x_oauth) {
         $('xLoginWrap').classList.remove('hidden');
-        const upd = () => { $('xLogin').href = '/auth/x?adult=' + ($('adult').checked ? '1' : '0') + (S.ref ? '&ref=' + encodeURIComponent(S.ref) : ''); };
+        const upd = () => { $('xLogin').href = '/auth/x?adult=' + ($('adult').checked ? '1' : '0'); };
         $('adult').addEventListener('change', upd); upd();
         $('xLogin').addEventListener('click', e => { if (!$('adult').checked) { e.preventDefault(); setErr('enterErr', 'You must confirm you are 18 or older.'); } });
       }
@@ -473,18 +347,12 @@
     try {
       const me = await api('/api/me');
       if (me.signed_in === false || !me.profile) throw new Error('Not signed in');
-      S.status = me.status; S.prices = me.prices; S.paymentLinks = me.payment_links || '';
+      S.status = me.status; S.paymentLinks = me.payment_links || '';
       applyProfile(me.profile);
-      await loadWheels();
+      await loadChallenges();
       showApp();
-      if (me.daily) toast('Day ' + me.daily.streak + ' streak · +' + me.daily.coins + ' coins');
     } catch (e) {
-      if (location.pathname === '/leaderboard') {
-        $('landing').classList.add('hidden');
-        $('view-board').classList.remove('hidden');
-        S.view = 'board';
-        loadBoard();
-      } else showLanding();
+      showLanding();
     }
   })();
 

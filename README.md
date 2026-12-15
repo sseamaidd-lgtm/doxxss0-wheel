@@ -3,7 +3,6 @@
 Jeu de roue de défis gratuit pour Dox (@Doxxss0). Node.js (Express) + Postgres.
 
 - Page joueur : `/`
-- Classement : `/leaderboard`
 - Admin : `/admin`
 
 ## Variables d'environnement

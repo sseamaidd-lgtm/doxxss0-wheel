@@ -113,9 +113,6 @@ const SHORT_LABELS = {
 
 const DEFAULT_SETTINGS = {
   payment_links: '', spins_per_day: '1',
-  coins_daily: '10', coins_streak_bonus: '2', coins_streak_cap: '10', coins_spin: '5', coins_mission: '10', coins_referral: '25',
-  cost_extra_spin: '20', cost_dm: '15', cost_confession: '20',
-  rank_costs: '30,60,120,250',
 };
 
 async function migrate() {
@@ -147,9 +144,11 @@ async function migrate() {
     }
     await db.query("INSERT INTO settings(key, value) VALUES ('seed_v2_done','1') ON CONFLICT (key) DO NOTHING");
   }
-  // referral codes for existing players
-  const noRef = await db.query('SELECT handle FROM players WHERE ref_code IS NULL');
-  for (const r of noRef.rows) await db.query('UPDATE players SET ref_code=$2 WHERE handle=$1', [r.handle, await newRefCode()]);
+  // v3: share cards no longer show rank / wheel name -> drop cached card images once so they are redrawn
+  if (!(await getSetting('card_v3_done', ''))) {
+    await db.query('DELETE FROM share_cards');
+    await db.query("INSERT INTO settings(key, value) VALUES ('card_v3_done','1') ON CONFLICT (key) DO NOTHING");
+  }
 }
 
 async function getSetting(key, def) {
@@ -162,18 +161,8 @@ async function setSetting(key, value) {
 }
 
 // ---------------- Game constants ----------------
-const RANKS = ['Pig', 'Paypig', 'Wallet', 'Devoted Wallet', 'Owned'];
-const WHEELS = [
-  { id: 'soft', name: 'Soft', min_rank: 0 },
-  { id: 'hard', name: 'Hard', min_rank: 2 },
-  { id: 'ruin', name: 'Ruin', min_rank: 4 },
-];
-const wheelById = id => WHEELS.find(w => w.id === id);
-async function rankCosts() {
-  const raw = await getSetting('rank_costs', DEFAULT_SETTINGS.rank_costs);
-  const arr = raw.split(',').map(x => parseInt(x.trim(), 10)).filter(n => Number.isInteger(n) && n > 0);
-  return arr.length ? arr : [30, 60, 120, 250];
-}
+// v3: a single wheel. Challenges of the former Hard / Ruin wheels stay in the database but are not used.
+const WHEEL = 'soft';
 
 function normHandle(h, minLen = 1) {
   if (typeof h !== 'string') return null;
@@ -194,13 +183,6 @@ function normTelegram(t) {
   s = s.replace(/^@+/, '');
   return /^[A-Za-z0-9_]{3,32}$/.test(s) ? '@' + s : null;
 }
-async function newRefCode() {
-  for (;;) {
-    const code = crypto.randomBytes(5).toString('base64url').replace(/[^a-zA-Z0-9]/g, '').slice(0, 7) || crypto.randomBytes(4).toString('hex');
-    const r = await db.query('SELECT 1 FROM players WHERE ref_code=$1', [code]);
-    if (!r.rows.length) return code;
-  }
-}
 const newShareId = () => crypto.randomBytes(8).toString('base64url');
 const sha256hex = s => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -213,42 +195,9 @@ function tgNotify(text) {
   }).then(r => { if (!r.ok) console.error('telegram status', r.status); }).catch(e => console.error('telegram error', e.message));
 }
 
-// ---------------- Coins ----------------
-async function addCoins(handle, delta, reason) {
-  if (!delta) return;
-  if (delta > 0) {
-    await db.query('UPDATE players SET coins = coins + $2, coins_earned = coins_earned + $2 WHERE handle=$1', [handle, delta]);
-  } else {
-    await db.query('UPDATE players SET coins = GREATEST(0, coins + $2) WHERE handle=$1', [handle, delta]);
-  }
-  await db.query('INSERT INTO coin_ledger(handle, delta, reason) VALUES ($1,$2,$3)', [handle, delta, reason]);
-}
-async function spendCoins(handle, cost, reason) {
-  const r = await db.query('UPDATE players SET coins = coins - $2 WHERE handle=$1 AND coins >= $2 RETURNING coins', [handle, cost]);
-  if (!r.rows.length) return false;
-  await db.query('INSERT INTO coin_ledger(handle, delta, reason) VALUES ($1,$2,$3)', [handle, -cost, reason]);
-  return true;
-}
-
 async function getPlayer(h) {
   const r = await db.query('SELECT * FROM players WHERE handle=$1', [h]);
   return r.rows[0] || null;
-}
-
-// Daily check-in: streak + daily coins. Returns info about what was awarded (or null).
-async function dailyCheckin(h) {
-  const p = await getPlayer(h);
-  if (!p) return null;
-  const today = new Date().toISOString().slice(0, 10);
-  const last = p.last_checkin ? (p.last_checkin instanceof Date ? p.last_checkin.toISOString().slice(0, 10) : String(p.last_checkin).slice(0, 10)) : null;
-  if (last === today) return null;
-  const yesterday = new Date(Date.now() - 86400e3).toISOString().slice(0, 10);
-  const streak = last === yesterday ? p.streak + 1 : 1;
-  await db.query('UPDATE players SET streak=$2, best_streak=GREATEST(best_streak, $2), last_checkin=$3::date WHERE handle=$1', [h, streak, today]);
-  const base = await getInt('coins_daily');
-  const bonus = Math.min(await getInt('coins_streak_cap'), Math.max(0, streak - 1) * (await getInt('coins_streak_bonus')));
-  await addCoins(h, base + bonus, 'daily check-in (streak ' + streak + ')');
-  return { streak, coins: base + bonus };
 }
 
 // ---------------- Sessions ----------------
@@ -282,45 +231,28 @@ async function actingHandle(req) {
 async function spinStatus(h) {
   const p = await getPlayer(h);
   const perDay = Math.max(1, await getInt('spins_per_day'));
+  // One free spin per 24 hours per handle. Double-spin bonus spins and admin test spins do not count.
   const r = await db.query(
-    "SELECT created_at FROM spins WHERE handle=$1 AND paid_with = 'free' AND created_at > now() - interval '24 hours' ORDER BY created_at ASC", [h]);
+    "SELECT created_at FROM spins WHERE handle=$1 AND paid_with NOT IN ('bonus', 'test') AND is_bonus = FALSE AND created_at > now() - interval '24 hours' ORDER BY created_at ASC", [h]);
   const used = r.rows.length;
   let nextAt = null;
   let left = Math.max(0, perDay - used);
   if (used >= perDay) nextAt = new Date(new Date(r.rows[used - perDay].created_at).getTime() + 24 * 3600e3).toISOString();
   if (p && p.is_test) { left = 999; nextAt = null; }
-  const last = await db.query('SELECT id, challenge_type, bonus_used, wheel FROM spins WHERE handle=$1 ORDER BY id DESC LIMIT 1', [h]);
+  const last = await db.query('SELECT id, challenge_type, bonus_used FROM spins WHERE handle=$1 ORDER BY id DESC LIMIT 1', [h]);
   const bonusAvailable = last.rows.length > 0 && last.rows[0].challenge_type === 'double_spin' && !last.rows[0].bonus_used;
-  return { spins_left: left, next_spin_at: nextAt, bonus_available: bonusAvailable, bonus_spin_id: bonusAvailable ? last.rows[0].id : null, bonus_wheel: bonusAvailable ? last.rows[0].wheel : null };
+  return { spins_left: left, next_spin_at: nextAt, bonus_available: bonusAvailable, bonus_spin_id: bonusAvailable ? last.rows[0].id : null };
 }
 
 async function profile(h) {
   const p = await getPlayer(h);
   if (!p) return null;
-  const costs = await rankCosts();
-  const rank = Math.min(p.rank, RANKS.length - 1);
   const stats = await db.query('SELECT count(*)::int AS spins, count(*) FILTER (WHERE completed)::int AS done FROM spins WHERE handle=$1', [h]);
-  const refs = await db.query('SELECT count(*)::int AS n FROM players WHERE referred_by=$1', [h]);
   return {
     handle: '@' + h,
     telegram: p.telegram,
-    coins: p.coins,
-    coins_earned: p.coins_earned,
-    rank, rank_name: RANKS[rank],
-    next_rank_name: rank < RANKS.length - 1 ? RANKS[rank + 1] : null,
-    next_rank_cost: rank < costs.length ? costs[rank] : (rank < RANKS.length - 1 ? costs[costs.length - 1] : null),
-    streak: p.streak, best_streak: p.best_streak,
-    ref_code: p.ref_code, referrals: refs.rows[0].n,
-    is_test: p.is_test, x_verified: p.x_verified, dm_unlocked: p.dm_unlocked,
-    missions_done: stats.rows[0].done, spins_total: stats.rows[0].spins,
-    wheels: WHEELS.map(w => ({ ...w, unlocked: p.is_test || rank >= w.min_rank, unlock_rank_name: RANKS[w.min_rank] })),
-  };
-}
-
-async function prices() {
-  return {
-    extra_spin: await getInt('cost_extra_spin'), dm: await getInt('cost_dm'), confession: await getInt('cost_confession'),
-    daily: await getInt('coins_daily'), spin: await getInt('coins_spin'), mission: await getInt('coins_mission'), referral: await getInt('coins_referral'),
+    is_test: p.is_test, x_verified: p.x_verified,
+    spins_total: stats.rows[0].spins,
   };
 }
 
@@ -338,7 +270,7 @@ function wrapText(text, maxChars) {
   if (cur) lines.push(cur);
   return lines;
 }
-function cardSvg({ handle, title, rankName, wheelName, headline }) {
+function cardSvg({ handle, title, headline }) {
   const titleLines = wrapText(title, 22).slice(0, 2);
   const titleSize = titleLines.some(l => l.length > 16) ? 84 : 104;
   const titleSvg = titleLines.map((l, i) => '<text x="600" y="' + (372 + i * (titleSize + 8)) + '" text-anchor="middle" font-family="Instrument Serif" font-size="' + titleSize + '" fill="#F4F5F7">' + escXml(l) + '</text>').join('');
@@ -354,7 +286,7 @@ function cardSvg({ handle, title, rankName, wheelName, headline }) {
     '<rect x="560" y="138" width="80" height="3" fill="#c8102e"/>' +
     '<text x="600" y="222" text-anchor="middle" font-family="Inter" font-weight="500" font-size="34" fill="#c9ccd4">' + escXml(headline) + '</text>' +
     titleSvg +
-    '<text x="600" y="540" text-anchor="middle" font-family="Inter" font-weight="600" font-size="30" fill="#F4F5F7">@' + escXml(handle) + '<tspan fill="#6B7080">   ·   </tspan><tspan fill="#e8455f">' + escXml(rankName) + '</tspan><tspan fill="#6B7080">   ·   </tspan>' + escXml(wheelName) + ' wheel</text>' +
+    '<text x="600" y="540" text-anchor="middle" font-family="Inter" font-weight="600" font-size="30" fill="#F4F5F7">@' + escXml(handle) + '</text>' +
     '<text x="600" y="580" text-anchor="middle" font-family="Inter" font-weight="500" font-size="22" letter-spacing="3" fill="#9499A6">SPIN THE WHEEL  ·  @DOXXSS0</text>' +
     '</svg>';
 }
@@ -364,13 +296,11 @@ function renderPng(svg) {
 }
 async function cardData(shareId) {
   const r = await db.query(
-    'SELECT s.share_id, s.handle, s.challenge_title, s.wheel, s.challenge_type, p.rank FROM spins s LEFT JOIN players p ON p.handle = s.handle WHERE s.share_id=$1', [shareId]);
+    'SELECT s.share_id, s.handle, s.challenge_title, s.challenge_type FROM spins s WHERE s.share_id=$1', [shareId]);
   if (!r.rows.length) return null;
   const s = r.rows[0];
-  const rank = Math.min(s.rank || 0, RANKS.length - 1);
-  const w = wheelById(s.wheel) || WHEELS[0];
   const headline = s.challenge_type === 'confession' ? 'I confessed on Dox\'s wheel' : 'I just got owned on Dox\'s wheel';
-  return { handle: s.handle, title: s.challenge_title, rankName: RANKS[rank], wheelName: w.name, headline };
+  return { handle: s.handle, title: s.challenge_title, headline };
 }
 async function cardPng(shareId) {
   const c = await db.query('SELECT png FROM share_cards WHERE share_id=$1', [shareId]);
@@ -403,44 +333,27 @@ app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dirname, 'public'
 app.get('/healthz', (req, res) => res.send('ok'));
 
 app.get('/api/config', wrap(async (req, res) => {
-  res.json({ x_oauth: X_OAUTH_ENABLED, prices: await prices(), ranks: RANKS, wheels: WHEELS, rank_costs: await rankCosts() });
+  res.json({ x_oauth: X_OAUTH_ENABLED });
 }));
-
-async function wheelsPayload() {
-  const r = await db.query('SELECT ' + PUBLIC_FIELDS + ' FROM challenges WHERE active AND weight > 0 ORDER BY sort_order, id');
-  const out = {};
-  for (const w of WHEELS) out[w.id] = r.rows.filter(c => (c.wheel || 'soft') === w.id);
-  return out;
-}
 
 app.get('/api/challenges', wrap(async (req, res) => {
-  const wheels = await wheelsPayload();
-  res.json({ wheels, challenges: wheels.soft, payment_links: await getSetting('payment_links', '') });
+  const r = await db.query('SELECT ' + PUBLIC_FIELDS + " FROM challenges WHERE active AND weight > 0 AND wheel = 'soft' ORDER BY sort_order, id");
+  res.json({ challenges: r.rows, payment_links: await getSetting('payment_links', '') });
 }));
 
-async function registerPlayer({ handle, telegram, ref }) {
+async function registerPlayer({ handle, telegram }) {
   const existing = await getPlayer(handle);
   if (existing) {
     await db.query('UPDATE players SET last_seen=now(), telegram=COALESCE($2, telegram) WHERE handle=$1', [handle, telegram]);
-    return { player: await getPlayer(handle), isNew: false, referred: false };
+    return { player: await getPlayer(handle), isNew: false };
   }
-  let referredBy = null;
-  if (ref) {
-    const r = await db.query('SELECT handle, is_test FROM players WHERE ref_code=$1', [String(ref).slice(0, 20)]);
-    if (r.rows.length && r.rows[0].handle !== handle) referredBy = r.rows[0].handle;
-  }
-  await db.query('INSERT INTO players(handle, telegram, ref_code, referred_by) VALUES ($1,$2,$3,$4) ON CONFLICT (handle) DO NOTHING', [handle, telegram, await newRefCode(), referredBy]);
-  if (referredBy) {
-    const reward = await getInt('coins_referral');
-    await addCoins(referredBy, reward, 'referral: @' + handle);
-    tgNotify('Referral: @' + referredBy + ' brought @' + handle + ' (+' + reward + ' coins)');
-  }
-  tgNotify('New player: @' + handle + (telegram ? ' (Telegram ' + telegram + ')' : '') + (referredBy ? ' via @' + referredBy : ''));
-  return { player: await getPlayer(handle), isNew: true, referred: !!referredBy };
+  await db.query('INSERT INTO players(handle, telegram) VALUES ($1,$2) ON CONFLICT (handle) DO NOTHING', [handle, telegram]);
+  tgNotify('New player: @' + handle + (telegram ? ' (Telegram ' + telegram + ')' : ''));
+  return { player: await getPlayer(handle), isNew: true };
 }
 
 app.post('/api/enter', wrap(async (req, res) => {
-  const { handle, telegram, adult, ref } = req.body || {};
+  const { handle, telegram, adult } = req.body || {};
   if (adult !== true) return res.status(400).json({ error: 'You must confirm you are 18 or older.' });
   const raw = normHandle(handle);
   if (!raw) return res.status(400).json({ error: 'Enter a valid X handle (letters, numbers or _).' });
@@ -451,10 +364,9 @@ app.post('/api/enter', wrap(async (req, res) => {
   }
   const existing = await getPlayer(raw);
   if (!existing && raw.length < 4) return res.status(400).json({ error: 'X handles have at least 4 characters. Check your handle.' });
-  await registerPlayer({ handle: raw, telegram: tg, ref });
+  await registerPlayer({ handle: raw, telegram: tg });
   await createPlayerSession(res, req, raw);
-  const daily = await dailyCheckin(raw);
-  res.json({ profile: await profile(raw), daily, status: await spinStatus(raw), prices: await prices(), payment_links: await getSetting('payment_links', '') });
+  res.json({ profile: await profile(raw), status: await spinStatus(raw), payment_links: await getSetting('payment_links', '') });
 }));
 
 // Current session (page reload)
@@ -463,8 +375,7 @@ app.get('/api/me', wrap(async (req, res) => {
   // 200 with signed_in:false (not 401) so a first visit / logged-out load does not log a console error
   if (!h || !(await getPlayer(h))) return res.json({ signed_in: false });
   await db.query('UPDATE players SET last_seen=now() WHERE handle=$1', [h]);
-  const daily = await dailyCheckin(h);
-  res.json({ profile: await profile(h), daily, status: await spinStatus(h), prices: await prices(), payment_links: await getSetting('payment_links', '') });
+  res.json({ profile: await profile(h), status: await spinStatus(h), payment_links: await getSetting('payment_links', '') });
 }));
 
 app.post('/api/logout', wrap(async (req, res) => {
@@ -482,15 +393,11 @@ function weightedPick(list) {
 }
 
 app.post('/api/spin', wrap(async (req, res) => {
-  const { bonus, paid } = req.body || {};
-  const wheelId = String((req.body || {}).wheel || 'soft');
+  const { bonus } = req.body || {};
   const h = await actingHandle(req);
   if (!h) return res.status(401).json({ error: 'Please enter again.' });
   const p = await getPlayer(h);
   if (!p) return res.status(403).json({ error: 'Please enter through the front door first.' });
-  const wheel = wheelById(wheelId);
-  if (!wheel) return res.status(400).json({ error: 'Unknown wheel' });
-  if (!p.is_test && p.rank < wheel.min_rank) return res.status(403).json({ error: 'The ' + wheel.name + ' wheel unlocks at rank ' + RANKS[wheel.min_rank] + '.' });
   await db.query('UPDATE players SET last_seen=now() WHERE handle=$1', [h]);
 
   const st = await spinStatus(h);
@@ -498,37 +405,31 @@ app.post('/api/spin', wrap(async (req, res) => {
   if (bonus === true && st.bonus_available) { isBonus = true; bonusFrom = st.bonus_spin_id; paidWith = 'bonus'; }
   else if (p.is_test) { paidWith = 'test'; }
   else if (st.spins_left > 0) { paidWith = 'free'; }
-  else if (paid === true) {
-    const cost = await getInt('cost_extra_spin');
-    if (!(await spendCoins(h, cost, 'extra spin'))) return res.status(402).json({ error: 'Not enough coins for an extra spin (' + cost + ' needed).', coins: (await getPlayer(h)).coins });
-    paidWith = 'coins';
-  } else {
-    return res.status(429).json({ error: 'No free spins left.', next_spin_at: st.next_spin_at, extra_spin_cost: await getInt('cost_extra_spin') });
+  else {
+    return res.status(429).json({ error: 'You already used your spin for today. Come back in 24 hours.', next_spin_at: st.next_spin_at });
   }
 
-  const ch = await db.query('SELECT ' + PUBLIC_FIELDS + ' FROM challenges WHERE active AND weight > 0 AND wheel=$1 ORDER BY sort_order, id', [wheel.id]);
+  const ch = await db.query('SELECT ' + PUBLIC_FIELDS + " FROM challenges WHERE active AND weight > 0 AND wheel = 'soft' ORDER BY sort_order, id");
   if (!ch.rows.length) return res.status(503).json({ error: 'This wheel is empty.' });
   let pool = ch.rows;
   if (isBonus) { const nb = pool.filter(c => c.type !== 'double_spin'); if (nb.length) pool = nb; }
   let picked = weightedPick(pool);
   if (p.is_test) {
     const force = await getSetting('test_force_' + h, '');
-    if (force) { const f = ch.rows.find(c => String(c.id) === force) || (await db.query('SELECT ' + PUBLIC_FIELDS + ' FROM challenges WHERE id=$1', [parseInt(force, 10)])).rows[0]; if (f) picked = f; }
+    if (force) { const f = ch.rows.find(c => String(c.id) === force); if (f) picked = f; }
   }
   let idx = ch.rows.findIndex(c => c.id === picked.id);
   if (idx < 0) idx = 0;
   const shareId = newShareId();
   const ins = await db.query(
     'INSERT INTO spins(handle, telegram, challenge_id, challenge_title, challenge_type, is_bonus, wheel, paid_with, share_id, is_test) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id',
-    [h, p.telegram, picked.id, picked.title, picked.type, isBonus, wheel.id, paidWith, shareId, p.is_test]);
+    [h, p.telegram, picked.id, picked.title, picked.type, isBonus, WHEEL, paidWith, shareId, p.is_test]);
   if (isBonus) await db.query('UPDATE spins SET bonus_used=TRUE WHERE id=$1', [bonusFrom]);
-  const reward = await getInt('coins_spin');
-  if (!p.is_test) await addCoins(h, reward, 'spin');
-  if (!p.is_test) tgNotify('Spin: @' + h + ' on ' + wheel.name + ' wheel -> ' + picked.title + (paidWith !== 'free' ? ' (' + paidWith + ')' : ''));
+  if (!p.is_test) tgNotify('Spin: @' + h + ' -> ' + picked.title);
   const after = await spinStatus(h);
   res.json({
-    spin_id: ins.rows[0].id, index: idx, challenge: picked, is_bonus: isBonus, paid_with: paidWith, wheel: wheel.id,
-    share_id: shareId, coins_earned_spin: p.is_test ? 0 : reward,
+    spin_id: ins.rows[0].id, index: idx, challenge: picked, is_bonus: isBonus, paid_with: paidWith,
+    share_id: shareId,
     ...after, profile: await profile(h),
   });
 }));
@@ -540,110 +441,32 @@ async function loadSpin(id, handle) {
   return r.rows[0];
 }
 
-async function onCompleted(spin) {
-  const p = await getPlayer(spin.handle);
-  if (!p || p.is_test) return 0;
-  const reward = await getInt('coins_mission');
-  await addCoins(spin.handle, reward, 'mission completed: ' + spin.challenge_title);
-  tgNotify('Mission completed: @' + spin.handle + ' -> ' + spin.challenge_title + ' (+' + reward + ' coins)');
-  return reward;
-}
-
-app.post('/api/spin/:id/line', wrap(async (req, res) => {
-  const h = await actingHandle(req);
-  const spin = h && await loadSpin(parseInt(req.params.id, 10), h);
-  if (!spin) return res.status(404).json({ error: 'Spin not found' });
-  if (spin.challenge_type !== 'lines') return res.status(400).json({ error: 'Not a lines challenge' });
-  const targetN = spin.repeat_count || 1;
-  if (spin.completed) return res.json({ ok: true, lines_done: targetN, repeat_count: targetN, completed: true, profile: await profile(h) });
-  const text = String((req.body || {}).text ?? '').trim().toLowerCase();
-  const target = String(spin.line_text ?? '').trim().toLowerCase();
-  if (text !== target) {
-    await db.query('UPDATE spins SET lines_done=0 WHERE id=$1', [spin.id]);
-    return res.json({ ok: false, lines_done: 0, repeat_count: targetN, completed: false });
-  }
-  // Atomic increment so two lines submitted at the same moment cannot overwrite each other
-  const upd = await db.query('UPDATE spins SET lines_done = lines_done + 1 WHERE id=$1 RETURNING lines_done', [spin.id]);
-  const done = upd.rows[0].lines_done;
-  const complete = done >= targetN;
-  let reward = 0;
-  if (complete) {
-    const fin = await db.query('UPDATE spins SET completed=TRUE, completed_at=now() WHERE id=$1 AND completed=FALSE RETURNING id', [spin.id]);
-    reward = fin.rows.length ? await onCompleted(spin) : 0;
-  }
-  res.json({ ok: true, lines_done: done, repeat_count: targetN, completed: complete, coins_awarded: reward, profile: await profile(h) });
-}));
-
 app.post('/api/spin/:id/complete', wrap(async (req, res) => {
   const h = await actingHandle(req);
   const spin = h && await loadSpin(parseInt(req.params.id, 10), h);
   if (!spin) return res.status(404).json({ error: 'Spin not found' });
-  if (spin.challenge_type === 'lines' && !spin.completed) return res.status(400).json({ error: 'Finish your lines first.' });
-  let reward = 0;
   if (!spin.completed) {
     await db.query('UPDATE spins SET completed=TRUE, completed_at=now() WHERE id=$1', [spin.id]);
-    reward = await onCompleted(spin);
+    const p = await getPlayer(h);
+    if (p && !p.is_test) tgNotify('Challenge done: @' + h + ' -> ' + spin.challenge_title);
   }
-  res.json({ ok: true, coins_awarded: reward, profile: await profile(h) });
+  res.json({ ok: true, profile: await profile(h) });
 }));
 
-// Confession: from a confession spin, or bought with coins
+// Confession: from a confession spin
 app.post('/api/confession', wrap(async (req, res) => {
   const h = await actingHandle(req);
   const p = h && await getPlayer(h);
   if (!p) return res.status(401).json({ error: 'Please enter again.' });
   const text = String((req.body || {}).text ?? '').trim().slice(0, 2000);
   if (text.length < 3) return res.status(400).json({ error: 'Write your confession first.' });
-  let spin = null;
-  if ((req.body || {}).spin_id) {
-    spin = await loadSpin(parseInt(req.body.spin_id, 10), h);
-    if (!spin || spin.challenge_type !== 'confession') return res.status(400).json({ error: 'This spin is not a confession.' });
-  } else {
-    const cost = await getInt('cost_confession');
-    if (!p.is_test && !(await spendCoins(h, cost, 'confess to Dox'))) return res.status(402).json({ error: 'Not enough coins (' + cost + ' needed).' });
-  }
-  await db.query('INSERT INTO confessions(handle, spin_id, text, is_test) VALUES ($1,$2,$3,$4)', [h, spin ? spin.id : null, text, p.is_test]);
-  let reward = 0;
-  if (spin && !spin.completed) {
-    await db.query('UPDATE spins SET completed=TRUE, completed_at=now() WHERE id=$1', [spin.id]);
-    reward = await onCompleted(spin);
-  }
+  if (!(req.body || {}).spin_id) return res.status(400).json({ error: 'This spin is not a confession.' });
+  const spin = await loadSpin(parseInt(req.body.spin_id, 10), h);
+  if (!spin || spin.challenge_type !== 'confession') return res.status(400).json({ error: 'This spin is not a confession.' });
+  await db.query('INSERT INTO confessions(handle, spin_id, text, is_test) VALUES ($1,$2,$3,$4)', [h, spin.id, text, p.is_test]);
+  if (!spin.completed) await db.query('UPDATE spins SET completed=TRUE, completed_at=now() WHERE id=$1', [spin.id]);
   if (!p.is_test) tgNotify('Confession from @' + h + ':\n' + text.slice(0, 1500));
-  res.json({ ok: true, coins_awarded: reward, profile: await profile(h) });
-}));
-
-// Unlock "message Dox" (beg) with coins
-app.post('/api/unlock-dm', wrap(async (req, res) => {
-  const h = await actingHandle(req);
-  const p = h && await getPlayer(h);
-  if (!p) return res.status(401).json({ error: 'Please enter again.' });
-  if (!p.dm_unlocked) {
-    const cost = await getInt('cost_dm');
-    if (!p.is_test && !(await spendCoins(h, cost, 'unlock message Dox'))) return res.status(402).json({ error: 'Not enough coins (' + cost + ' needed).' });
-    await db.query('UPDATE players SET dm_unlocked=TRUE WHERE handle=$1', [h]);
-  }
-  res.json({ ok: true, dm_url: 'https://x.com/Doxxss0', profile: await profile(h) });
-}));
-
-// Rank up by spending coins
-app.post('/api/rank-up', wrap(async (req, res) => {
-  const h = await actingHandle(req);
-  const p = h && await getPlayer(h);
-  if (!p) return res.status(401).json({ error: 'Please enter again.' });
-  if (p.rank >= RANKS.length - 1) return res.status(400).json({ error: 'You already hold the highest rank.' });
-  const costs = await rankCosts();
-  const cost = costs[p.rank] ?? costs[costs.length - 1];
-  if (!p.is_test && !(await spendCoins(h, cost, 'rank up to ' + RANKS[p.rank + 1]))) return res.status(402).json({ error: 'Not enough coins (' + cost + ' needed).' });
-  await db.query('UPDATE players SET rank = rank + 1 WHERE handle=$1', [h]);
-  if (!p.is_test) tgNotify('Rank up: @' + h + ' is now ' + RANKS[p.rank + 1]);
   res.json({ ok: true, profile: await profile(h) });
-}));
-
-// Leaderboard
-app.get('/api/leaderboard', wrap(async (req, res) => {
-  const r = await db.query(
-    "SELECT p.handle, p.rank, p.coins_earned, p.streak, (SELECT count(*) FROM spins s WHERE s.handle=p.handle AND s.completed)::int AS missions FROM players p WHERE NOT p.is_test ORDER BY p.rank DESC, p.coins_earned DESC, missions DESC, p.created_at ASC LIMIT 50");
-  res.json({ leaders: r.rows.map((x, i) => ({ position: i + 1, handle: '@' + x.handle, rank: x.rank, rank_name: RANKS[Math.min(x.rank, RANKS.length - 1)], coins_earned: x.coins_earned, streak: x.streak, missions: x.missions })) });
 }));
 
 // Share cards
@@ -664,7 +487,7 @@ app.get('/c/:id', wrap(async (req, res) => {
   const base = baseUrl(req);
   const html = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
   const meta = '<meta property="og:title" content="' + escXml(d.headline + ': ' + d.title) + '">' +
-    '<meta property="og:description" content="@' + escXml(d.handle) + ' · ' + escXml(d.rankName) + ' · Spin Dox\'s wheel">' +
+    '<meta property="og:description" content="@' + escXml(d.handle) + ' · Spin Dox\'s wheel">' +
     '<meta property="og:image" content="' + base + '/card/' + id + '.png">' +
     '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">' +
     '<meta name="twitter:card" content="summary_large_image">' +
@@ -674,7 +497,6 @@ app.get('/c/:id', wrap(async (req, res) => {
   res.send(html.replace('<!--OG-->', meta));
 }));
 
-app.get('/leaderboard', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 // ---------------- X OAuth 2.0 (PKCE), enabled only when env vars are set ----------------
 app.get('/auth/x', wrap(async (req, res) => {
@@ -684,7 +506,7 @@ app.get('/auth/x', wrap(async (req, res) => {
   const verifier = crypto.randomBytes(32).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
   await db.query('DELETE FROM oauth_states WHERE created_at < now() - interval \'1 hour\'');
-  await db.query('INSERT INTO oauth_states(state, verifier, ref, adult) VALUES ($1,$2,$3,TRUE)', [state, verifier, req.query.ref ? String(req.query.ref).slice(0, 20) : null]);
+  await db.query('INSERT INTO oauth_states(state, verifier, adult) VALUES ($1,$2,TRUE)', [state, verifier]);
   const redirect = baseUrl(req) + '/auth/x/callback';
   const u = new URL('https://x.com/i/oauth2/authorize');
   u.searchParams.set('response_type', 'code');
@@ -716,7 +538,7 @@ app.get('/auth/x/callback', wrap(async (req, res) => {
   const me = (await ur.json()).data;
   const h = normHandle(me && me.username);
   if (!h) return res.redirect('/?error=x_user');
-  await registerPlayer({ handle: h, telegram: null, ref: st.rows[0].ref });
+  await registerPlayer({ handle: h, telegram: null });
   await db.query('UPDATE players SET x_user_id=$2, x_verified=TRUE WHERE handle=$1', [h, String(me.id)]);
   await createPlayerSession(res, req, h);
   res.redirect('/?welcome=1');
@@ -771,7 +593,7 @@ function cleanChallenge(b) {
     short_label: b.short_label ? String(b.short_label).trim().slice(0, 16) : null,
     description: String(b.description ?? '').trim().slice(0, 2000),
     type: b.type,
-    wheel: WHEELS.some(w => w.id === b.wheel) ? b.wheel : 'soft',
+    wheel: WHEEL,
     line_text: b.line_text ? String(b.line_text).trim().slice(0, 500) : null,
     repeat_count: b.repeat_count != null && b.repeat_count !== '' ? parseInt(b.repeat_count, 10) : null,
     amount_text: b.amount_text ? String(b.amount_text).trim().slice(0, 200) : null,
@@ -796,7 +618,7 @@ function cleanChallenge(b) {
 }
 
 app.get('/api/admin/challenges', requireAdmin, wrap(async (req, res) => {
-  const r = await db.query("SELECT * FROM challenges ORDER BY CASE wheel WHEN 'soft' THEN 0 WHEN 'hard' THEN 1 ELSE 2 END, sort_order, id");
+  const r = await db.query("SELECT * FROM challenges WHERE wheel = 'soft' ORDER BY sort_order, id");
   res.json({ challenges: r.rows });
 }));
 app.post('/api/admin/challenges', requireAdmin, wrap(async (req, res) => {
@@ -811,19 +633,19 @@ app.put('/api/admin/challenges/:id', requireAdmin, wrap(async (req, res) => {
   const { c, error } = cleanChallenge(req.body || {});
   if (error) return res.status(400).json({ error });
   const r = await db.query(
-    'UPDATE challenges SET title=$2, short_label=$3, description=$4, type=$5, wheel=$6, line_text=$7, repeat_count=$8, amount_text=$9, x_action_kind=$10, x_text=$11, weight=$12, active=$13, sort_order=$14, updated_at=now() WHERE id=$1 RETURNING *',
+    "UPDATE challenges SET title=$2, short_label=$3, description=$4, type=$5, wheel=$6, line_text=$7, repeat_count=$8, amount_text=$9, x_action_kind=$10, x_text=$11, weight=$12, active=$13, sort_order=$14, updated_at=now() WHERE id=$1 AND wheel = 'soft' RETURNING *",
     [parseInt(req.params.id, 10), c.title, c.short_label, c.description, c.type, c.wheel, c.line_text, c.repeat_count, c.amount_text, c.x_action_kind, c.x_text, c.weight, c.active, c.sort_order]);
   if (!r.rows.length) return res.status(404).json({ error: 'Not found' });
   res.json({ challenge: r.rows[0] });
 }));
 app.delete('/api/admin/challenges/:id', requireAdmin, wrap(async (req, res) => {
-  await db.query('DELETE FROM challenges WHERE id=$1', [parseInt(req.params.id, 10)]);
+  await db.query("DELETE FROM challenges WHERE id=$1 AND wheel = 'soft'", [parseInt(req.params.id, 10)]);
   res.json({ ok: true });
 }));
 
-const SETTING_INTS = ['spins_per_day', 'coins_daily', 'coins_streak_bonus', 'coins_streak_cap', 'coins_spin', 'coins_mission', 'coins_referral', 'cost_extra_spin', 'cost_dm', 'cost_confession'];
+const SETTING_INTS = ['spins_per_day'];
 async function allSettings() {
-  const out = { payment_links: await getSetting('payment_links', ''), rank_costs: await getSetting('rank_costs', DEFAULT_SETTINGS.rank_costs) };
+  const out = { payment_links: await getSetting('payment_links', '') };
   for (const k of SETTING_INTS) out[k] = await getInt(k);
   return out;
 }
@@ -840,19 +662,14 @@ app.put('/api/admin/settings', requireAdmin, wrap(async (req, res) => {
     if (k === 'spins_per_day' && n < 1) return res.status(400).json({ error: 'Spins per day must be at least 1' });
     await setSetting(k, n);
   }
-  if (b.rank_costs !== undefined) {
-    const arr = String(b.rank_costs).split(',').map(x => parseInt(x.trim(), 10));
-    if (arr.length !== RANKS.length - 1 || arr.some(n => !Number.isInteger(n) || n < 1)) return res.status(400).json({ error: 'Rank costs must be 4 numbers separated by commas' });
-    await setSetting('rank_costs', arr.join(','));
-  }
   res.json({ ...(await allSettings()), telegram_configured: !!(TG_TOKEN && TG_CHAT), x_oauth_enabled: X_OAUTH_ENABLED });
 }));
 
-const PLAYER_SQL = "SELECT p.handle, p.telegram, p.created_at, GREATEST(p.last_seen, COALESCE(max(s.created_at), p.last_seen)) AS last_seen, count(s.id)::int AS spins_count, count(s.id) FILTER (WHERE s.completed)::int AS completed_count, COALESCE(string_agg(s.challenge_title, ' | ' ORDER BY s.created_at), '') AS challenges_landed, p.coins, p.coins_earned, p.rank, p.streak, p.referred_by, p.ref_code, p.is_test, p.x_verified, (SELECT count(*) FROM players r WHERE r.referred_by = p.handle)::int AS referrals, (SELECT count(*) FROM confessions cf WHERE cf.handle = p.handle)::int AS confessions FROM players p LEFT JOIN spins s ON s.handle = p.handle GROUP BY p.handle";
+const PLAYER_SQL = "SELECT p.handle, p.telegram, p.created_at, GREATEST(p.last_seen, COALESCE(max(s.created_at), p.last_seen)) AS last_seen, count(s.id)::int AS spins_count, count(s.id) FILTER (WHERE s.completed)::int AS completed_count, COALESCE(string_agg(s.challenge_title, ' | ' ORDER BY s.created_at), '') AS challenges_landed, p.is_test, p.x_verified, (SELECT count(*) FROM confessions cf WHERE cf.handle = p.handle)::int AS confessions FROM players p LEFT JOIN spins s ON s.handle = p.handle GROUP BY p.handle";
 
 app.get('/api/admin/players', requireAdmin, wrap(async (req, res) => {
   const r = await db.query(PLAYER_SQL);
-  res.json({ players: r.rows.map(p => ({ ...p, rank_name: RANKS[Math.min(p.rank, RANKS.length - 1)] })) });
+  res.json({ players: r.rows });
 }));
 
 async function deletePlayer(h) {
@@ -861,7 +678,6 @@ async function deletePlayer(h) {
   await db.query('DELETE FROM confessions WHERE handle=$1', [h]);
   await db.query('DELETE FROM coin_ledger WHERE handle=$1', [h]);
   await db.query('DELETE FROM player_sessions WHERE handle=$1', [h]);
-  await db.query('UPDATE players SET referred_by=NULL WHERE referred_by=$1', [h]);
   await db.query('DELETE FROM settings WHERE key=$1', ['test_force_' + h]);
   const b = await db.query('DELETE FROM players WHERE handle=$1', [h]);
   return { spins_deleted: a.rowCount, players_deleted: b.rowCount };
@@ -871,31 +687,6 @@ app.delete('/api/admin/players/:handle', requireAdmin, wrap(async (req, res) => 
   if (!h) return res.status(400).json({ error: 'Invalid handle' });
   res.json({ ok: true, ...(await deletePlayer(h)) });
 }));
-app.post('/api/admin/players/:handle/coins', requireAdmin, wrap(async (req, res) => {
-  const h = normHandle(req.params.handle);
-  const p = h && await getPlayer(h);
-  if (!p) return res.status(404).json({ error: 'Player not found' });
-  const b = req.body || {};
-  if (b.set !== undefined && b.set !== '') {
-    const n = parseInt(b.set, 10);
-    if (!Number.isInteger(n) || n < 0) return res.status(400).json({ error: 'Invalid balance' });
-    await addCoins(h, n - p.coins, 'admin set balance');
-  } else {
-    const d = parseInt(b.delta, 10);
-    if (!Number.isInteger(d) || d === 0) return res.status(400).json({ error: 'Invalid amount' });
-    await addCoins(h, d, 'admin adjustment');
-  }
-  res.json({ ok: true, player: await profile(h) });
-}));
-app.post('/api/admin/players/:handle/rank', requireAdmin, wrap(async (req, res) => {
-  const h = normHandle(req.params.handle);
-  const n = parseInt((req.body || {}).rank, 10);
-  if (!h || !(await getPlayer(h))) return res.status(404).json({ error: 'Player not found' });
-  if (!Number.isInteger(n) || n < 0 || n >= RANKS.length) return res.status(400).json({ error: 'Invalid rank' });
-  await db.query('UPDATE players SET rank=$2 WHERE handle=$1', [h, n]);
-  res.json({ ok: true });
-}));
-
 app.get('/api/admin/spins', requireAdmin, wrap(async (req, res) => {
   const r = await db.query('SELECT id, handle, telegram, challenge_title, challenge_type, wheel, paid_with, is_bonus, completed, is_test, share_id, created_at FROM spins ORDER BY id DESC LIMIT 500');
   res.json({ spins: r.rows });
@@ -908,15 +699,6 @@ app.delete('/api/admin/confessions/:id', requireAdmin, wrap(async (req, res) => 
   await db.query('DELETE FROM confessions WHERE id=$1', [parseInt(req.params.id, 10)]);
   res.json({ ok: true });
 }));
-app.get('/api/admin/referrals', requireAdmin, wrap(async (req, res) => {
-  const r = await db.query('SELECT handle, referred_by, created_at, is_test FROM players WHERE referred_by IS NOT NULL ORDER BY created_at DESC');
-  res.json({ referrals: r.rows });
-}));
-app.get('/api/admin/ledger/:handle', requireAdmin, wrap(async (req, res) => {
-  const h = normHandle(req.params.handle);
-  const r = await db.query('SELECT delta, reason, created_at FROM coin_ledger WHERE handle=$1 ORDER BY id DESC LIMIT 200', [h]);
-  res.json({ ledger: r.rows });
-}));
 
 // Test mode
 app.post('/api/admin/test-player', requireAdmin, wrap(async (req, res) => {
@@ -925,9 +707,7 @@ app.post('/api/admin/test-player', requireAdmin, wrap(async (req, res) => {
   if (!h.startsWith('test')) h = ('test_' + h).slice(0, 15);
   const p = await getPlayer(h);
   if (p && !p.is_test) return res.status(400).json({ error: '@' + h + ' is a real player. Use another test handle.' });
-  if (!p) await db.query('INSERT INTO players(handle, is_test, ref_code, coins) VALUES ($1, TRUE, $2, 1000)', [h, await newRefCode()]);
-  const rank = parseInt((req.body || {}).rank, 10);
-  if (Number.isInteger(rank) && rank >= 0 && rank < RANKS.length) await db.query('UPDATE players SET rank=$2 WHERE handle=$1', [h, rank]);
+  if (!p) await db.query('INSERT INTO players(handle, is_test) VALUES ($1, TRUE)', [h]);
   const token = crypto.randomBytes(24).toString('hex');
   await db.query('INSERT INTO player_sessions(token_hash, handle) VALUES ($1,$2)', [sha256hex(token), h]);
   res.json({ ok: true, handle: '@' + h, url: '/?test=' + token, profile: await profile(h), force: await getSetting('test_force_' + h, '') });
@@ -972,7 +752,7 @@ function csvCell(v) {
 }
 app.get('/api/admin/players.csv', requireAdmin, wrap(async (req, res) => {
   const r = await db.query(PLAYER_SQL + ' ORDER BY last_seen DESC');
-  const cols = ['handle', 'telegram', 'spins_count', 'completed_count', 'coins', 'coins_earned', 'rank_name', 'streak', 'referred_by', 'referrals', 'is_test', 'created_at', 'last_seen', 'challenges_landed'];
+  const cols = ['handle', 'telegram', 'spins_count', 'completed_count', 'is_test', 'created_at', 'last_seen', 'challenges_landed'];
   const lines = [cols.join(',')].concat(r.rows.map(row => cols.map(c => csvCell(c === 'handle' ? '@' + row[c] : row[c])).join(',')));
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="dox-wheel-players.csv"');
