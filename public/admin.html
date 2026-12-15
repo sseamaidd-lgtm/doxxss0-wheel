@@ -114,11 +114,23 @@
     <div id="tab-settings" class="card hidden">
       <h3>Settings</h3>
       <form id="setForm">
-        <label class="lbl">Payment links / instructions (tribute and gift card challenges; empty = "DM @Doxxss0 for payment details")</label>
+        <label class="lbl">Extra payment note shown under tribute results (optional, empty = hidden)</label>
         <textarea id="s_pay" rows="4"></textarea>
         <div class="grid2">
           <div><label class="lbl">Spins in a row (1 to 50)</label><input id="s_spins_per_batch" type="number" min="1" max="50" step="1"></div>
           <div><label class="lbl">Break after those spins, in minutes (1 to 10080)</label><input id="s_cooldown_minutes" type="number" min="1" max="10080" step="1"></div>
+        </div>
+        <div style="margin-top:18px;border-top:1px solid var(--border);padding-top:12px">
+          <span class="eyebrow">Payment platform</span>
+          <label class="lbl" for="s_platform">Payment platform name (shown on the buttons, e.g. "Send $10 on fansend")</label>
+          <input id="s_platform" type="text" maxlength="30" placeholder="Throne" autocomplete="off">
+          <label class="lbl" for="s_throne_url">Tribute page URL (e.g. https://www.fansend.co/yourname). Empty = payment buttons show "link coming soon".</label>
+          <input id="s_throne_url" type="text" placeholder="https://www.fansend.co/yourname" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <label class="lbl" for="s_throne_links">Links per amount, one per line: amount = link (e.g. 10 = https://www.fansend.co/yourname/...). Amounts without a line open the tribute page.</label>
+          <textarea id="s_throne_links" rows="5" placeholder="5 = https://...&#10;10 = https://...&#10;20 = https://..." spellcheck="false"></textarea>
+          <label class="lbl" for="s_unlock_price">Quick unlock price (USD)</label>
+          <input id="s_unlock_price" type="number" min="0.01" max="10000" step="0.01">
+          <label class="check" style="margin-top:12px"><input id="s_show_quick_unlock" type="checkbox"> <span>Show quick unlock offer (on the cooldown screen)</span></label>
         </div>
         <div style="margin-top:14px"><button type="submit" class="btn primary sm">Save settings</button></div>
         <div class="err" id="setMsg"></div>

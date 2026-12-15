@@ -178,6 +178,33 @@
       const n = st.spins_per_batch || 3;
       $('spinMsg').textContent = 'You used your ' + n + ' spin' + (n === 1 ? '' : 's') + '.' + (st.next_spin_at ? ' Next spins in ' + fmtLeft(st.next_spin_at) + '.' : '');
     }
+    renderSkip();
+  }
+
+  // v4: "skip the wait" on the cooldown screen
+  function renderSkip() {
+    const box = $('skipBox');
+    if (!box) return;
+    const st = S.status || {}, p = S.profile || {};
+    const blocked = !p.is_test && !st.bonus_available && (st.spins_left ?? 1) <= 0 && !!st.show_quick_unlock;
+    box.classList.toggle('hidden', !blocked);
+    $('view-wheel').classList.toggle('blocked', blocked);
+    if (!blocked) return;
+    const price = st.unlock_price_label || '$5';
+    const handle = p.handle || '';
+    const plat = st.platform || 'Throne';
+    $('skipText').textContent = "Can't wait? Send " + price + " on " + plat + ", then DM @Doxxss0 the proof to unlock now";
+    const tb = $('skipThrone');
+    if (st.unlock_throne_url) {
+      tb.outerHTML = '<a class="btn primary sm" id="skipThrone" target="_blank" rel="noopener noreferrer" href="' + esc(st.unlock_throne_url) + '">Send ' + esc(price) + ' on ' + esc(plat) + '</a>';
+    } else {
+      tb.outerHTML = '<button class="btn primary sm" id="skipThrone" disabled>Send ' + esc(price) + ' on ' + esc(plat) + '</button>';
+      $('skipSoon').textContent = plat + ' link coming soon';
+      $('skipSoon').classList.remove('hidden');
+    }
+    if (st.unlock_throne_url) $('skipSoon').classList.add('hidden');
+    $('skipDm').href = DM_URL;
+    $('skipDm').dataset.text = 'Hi Dox, ' + handle + ' here. I sent ' + price + ' on ' + plat + ' to skip the wait. Unlock me.';
   }
 
   $('spinBtn').addEventListener('click', async () => {
@@ -249,12 +276,50 @@
     }
   }
   const DM_URL = 'https://x.com/Doxxss0';
+  const LOSS_POST_DEFAULT = "i lost on @Doxxss0's wheel. pathetic little paypig.";
+  function postIntent(text) { return 'https://x.com/intent/post?text=' + encodeURIComponent(text); }
+  function isPublicLoss(c) { return c && c.type === 'x_action' && c.x_action_kind === 'post' && /public loss/i.test(c.title || ''); }
+  function throneBtn(url, label, cls) {
+    if (url) return '<a class="btn ' + (cls || 'primary') + ' throne-btn" target="_blank" rel="noopener noreferrer" href="' + esc(url) + '">' + esc(label) + '</a>';
+    return '<button class="btn ' + (cls || 'primary') + ' throne-btn" disabled>' + esc(label) + '</button><p class="muted throne-soon">' + esc(platformName()) + ' link coming soon</p>';
+  }
+  function platformName(t) { return (t && t.platform) || (S.status && S.status.platform) || 'Throne'; }
+  function payLabel(t) {
+    if (t.amount != null && t.amount > 0) return 'Send $' + (Number.isInteger(t.amount) ? t.amount : Number(t.amount).toFixed(2)) + ' on ' + platformName(t);
+    return 'Send it on ' + platformName(t);
+  }
+  // Tribute block: exact amount + one big Throne button, DM button, optional Double or nothing.
+  function tributeHtml(t) {
+    let h = '<p class="lost-line" id="lostLine">u lost, send it</p><div class="amount" id="tribAmount">' + esc(t.amount_label || t.amount_text || '') + '</div>';
+    if (t.don_result === 'doubled') h += '<p class="don-out bad" id="donOut">Double or nothing: you lost the flip. Your tribute is doubled. Pay up.</p>';
+    if (t.don_result === 'wiped') h += '<p class="don-out good" id="donOut">Double or nothing: you got lucky, this time. Your tribute is wiped.</p>';
+    h += '<div id="tribPay">' + (t.don_result === 'wiped' ? '' : throneBtn(t.throne_url, payLabel(t))) + '</div>';
+    h += '<a class="btn light sm" target="_blank" rel="noopener" href="' + DM_URL + '">DM @Doxxss0</a>';
+    if (t.don_available) h += '<div class="don" id="donBox"><button class="btn ghost sm" id="donBtn">Double or nothing</button><p class="muted small-note">Optional. 50/50: your tribute doubles, or it gets wiped. One shot only.</p></div>';
+    return '<div class="trib stack" id="tribBlock">' + h + '</div>';
+  }
+  function bindDon(d) {
+    const b = $('donBtn');
+    if (!b) return;
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        const r = await api('/api/spin/' + d.spin_id + '/double', { method: 'POST', body: '{}' });
+        d.tribute = r.tribute;
+        const blk = $('tribBlock');
+        if (blk) blk.outerHTML = tributeHtml(r.tribute);
+        bindDon(d);
+      } catch (err) { b.disabled = false; toast(err.message); }
+    });
+  }
 
   function setupShare(d) {
     const url = location.origin + '/c/' + d.share_id;
     $('shareImg').src = '/card/' + d.share_id + '.png?t=' + Date.now();
     const text = 'I just got owned on Dox\'s wheel: ' + d.challenge.title + '. @Doxxss0';
-    $('postX').href = 'https://x.com/intent/post?text=' + encodeURIComponent(text) + '&url=' + encodeURIComponent(url);
+    // Public loss: the post is the challenge itself, prefilled, tagging @Doxxss0, with no link.
+    if (isPublicLoss(d.challenge)) $('postX').href = postIntent(d.challenge.x_text || LOSS_POST_DEFAULT);
+    else $('postX').href = postIntent(text) + '&url=' + encodeURIComponent(url);
     const sb = $('shareBtn');
     sb.onclick = async () => {
       try {
@@ -303,14 +368,17 @@
       });
     } else {
       if (c.type === 'tribute' || c.type === 'giftcard') {
-        if (c.amount_text) add('<div class="amount">' + esc(c.amount_text) + '</div>');
-        if (c.type === 'giftcard') add('<p class="muted" style="text-align:center;margin:0">Buy the gift card and DM the code to @Doxxss0.</p>');
+        const t = d.tribute || { amount: null, amount_label: c.amount_text || '', amount_text: c.amount_text, throne_url: null, don_available: false, don_result: null };
+        add(tributeHtml(t));
         if (S.paymentLinks && S.paymentLinks.trim()) add('<div class="pay">' + esc(S.paymentLinks) + '</div>');
-        else add('<p style="text-align:center;margin:0"><b>DM @Doxxss0 for payment details</b></p>');
-        add('<a class="btn light sm" target="_blank" rel="noopener" href="' + DM_URL + '">DM @Doxxss0</a>');
       } else if (c.type === 'x_action') {
         const [label, url] = xLink(c);
-        add('<a class="btn light sm" target="_blank" rel="noopener" href="' + esc(c.x_action_kind === 'dm' ? DM_URL : url) + '">' + esc(label) + '</a>');
+        if (isPublicLoss(c)) {
+          add('<div class="line-target">' + esc(c.x_text || LOSS_POST_DEFAULT) + '</div>');
+          add('<a class="btn primary" id="lossPost" target="_blank" rel="noopener" href="' + esc(postIntent(c.x_text || LOSS_POST_DEFAULT)) + '">Post it on X</a>');
+        } else {
+          add('<a class="btn light sm" target="_blank" rel="noopener" href="' + esc(c.x_action_kind === 'dm' ? DM_URL : url) + '">' + esc(label) + '</a>');
+        }
       } else if (c.type === 'double_spin') {
         add('<p class="muted" style="text-align:center;margin:0">You get one extra spin, right now. Do both challenges.</p>');
         add('<button class="btn primary sm" id="bonusSpin">Spin again</button>');
@@ -326,6 +394,7 @@
         if (r.profile) applyProfile(r.profile);
       } catch (err) { setErr('doneMsg', err.message); }
     });
+    bindDon(d);
     const bs = $('bonusSpin');
     if (bs) bs.addEventListener('click', () => { closeSheet(); $('spinBtn').click(); });
   }

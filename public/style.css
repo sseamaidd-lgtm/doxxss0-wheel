@@ -186,3 +186,17 @@ th{color:var(--muted);cursor:pointer;white-space:nowrap;user-select:none;font-si
 .pill.on{color:#7ED9A6}
 .pill.test{color:var(--warm);border-color:rgba(217,160,140,.5)}
 .admin h3{font-family:var(--serif);font-weight:400;font-size:26px;margin:0}
+
+/* v4: Throne, double or nothing, skip the wait */
+.trib{display:flex;flex-direction:column;gap:10px}
+.lost-line{margin:0;text-align:center;color:var(--red-soft, #ff6b7d);font-weight:600;letter-spacing:.04em}
+.throne-btn{height:56px;font-size:17px}
+.throne-soon{text-align:center;margin:-2px 0 0;font-size:13px}
+.don{margin-top:4px;border-top:1px dashed var(--border2);padding-top:12px;display:flex;flex-direction:column;gap:6px}
+.small-note{font-size:12px;text-align:center;margin:0}
+.don-out{text-align:center;margin:0;font-weight:600;font-size:15px}
+.don-out.bad{color:#ff6b7d}
+.don-out.good{color:#7ED9A6}
+.skip{flex:none;margin-top:14px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.skip p{margin:0;text-align:center;font-size:14px}
+#view-wheel.blocked .wheelbox{width:auto;height:100%;max-height:min(100%, 78vw, 340px);max-width:100%}

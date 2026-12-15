@@ -137,8 +137,13 @@
       '<tr><td><a href="https://x.com/' + esc(p.handle) + '" target="_blank" rel="noopener">@' + esc(p.handle) + '</a>' + (p.is_test ? ' <span class="pill test">test</span>' : '') + (p.x_verified ? ' <span class="pill on">X verified</span>' : '') + '</td>' +
       '<td>' + esc(p.telegram) + '</td><td>' + p.spins_count + '</td><td>' + p.completed_count + '</td>' +
       '<td>' + fmt(p.last_seen) + '</td><td>' + esc(p.challenges_landed) + '</td>' +
-      '<td class="row-actions"><button class="btn ghost" data-delplayer="' + esc(p.handle) + '">Delete</button></td></tr>').join('')
+      '<td class="row-actions"><button class="btn ghost" data-unlock="' + esc(p.handle) + '" title="Reset this player\'s spins: fresh spins right away">Unlock</button><button class="btn ghost" data-delplayer="' + esc(p.handle) + '">Delete</button></td></tr>').join('')
       || '<tr><td colspan="7" class="muted">No players yet.</td></tr>';
+    tb.querySelectorAll('[data-unlock]').forEach(b => b.onclick = async () => {
+      const h = b.dataset.unlock;
+      if (!confirm('Unlock @' + h + '? Their current batch is reset and they get fresh spins right away.')) return;
+      try { const d = await api('/api/admin/players/' + encodeURIComponent(h) + '/unlock', { method: 'POST', body: '{}' }); alert('Unlocked @' + h + '. Spins left: ' + d.spins_left + '.'); await loadSpins(); } catch (e) { alert(e.message); }
+    });
     tb.querySelectorAll('[data-delplayer]').forEach(b => b.onclick = async () => {
       if (!confirm('Delete @' + b.dataset.delplayer + ' and all their spins?')) return;
       try { await api('/api/admin/players/' + encodeURIComponent(b.dataset.delplayer), { method: 'DELETE' }); await loadPlayers(); await loadSpins(); } catch (e) { alert(e.message); }
@@ -163,7 +168,7 @@
   async function loadSpins() {
     const spins = (await api('/api/admin/spins')).spins;
     $('spTable').querySelector('tbody').innerHTML = spins.map(s =>
-      '<tr><td>' + s.id + '</td><td>' + fmt(s.created_at) + '</td><td>@' + esc(s.handle) + (s.is_test ? ' <span class="pill test">test</span>' : '') + '</td><td>' + esc(s.challenge_title) + '</td><td>' + esc(s.challenge_type) + (s.is_bonus ? ' (bonus)' : '') + '</td><td>' + (s.completed ? '✓' : '') + '</td><td>' + (s.share_id ? '<a href="/c/' + esc(s.share_id) + '" target="_blank">card</a>' : '') + '</td></tr>').join('')
+      '<tr><td>' + s.id + '</td><td>' + fmt(s.created_at) + '</td><td>@' + esc(s.handle) + (s.is_test ? ' <span class="pill test">test</span>' : '') + '</td><td>' + esc(s.challenge_title) + (s.don_result === 'doubled' ? ' <span class="pill off">double or nothing: doubled' + (s.don_amount != null ? ' to $' + Number(s.don_amount) : '') + '</span>' : s.don_result === 'wiped' ? ' <span class="pill on">double or nothing: wiped</span>' : '') + '</td><td>' + esc(s.challenge_type) + (s.is_bonus ? ' (bonus)' : '') + '</td><td>' + (s.completed ? '✓' : '') + '</td><td>' + (s.share_id ? '<a href="/c/' + esc(s.share_id) + '" target="_blank">card</a>' : '') + '</td></tr>').join('')
       || '<tr><td colspan="8" class="muted">No spins yet.</td></tr>';
   }
 
@@ -211,13 +216,18 @@
   async function loadSettings() {
     const s = await api('/api/admin/settings');
     $('s_pay').value = s.payment_links || '';
+    $('s_throne_url').value = s.throne_url || '';
+    $('s_throne_links').value = s.throne_links || '';
+    $('s_unlock_price').value = s.unlock_price ?? 5;
+    $('s_platform').value = s.payment_platform_name || 'Throne';
+    $('s_show_quick_unlock').checked = !!s.show_quick_unlock;
     INTS.forEach(k => { $('s_' + k).value = s[k]; });
     $('i_tg').textContent = s.telegram_configured ? 'Connected' : 'Not configured';
     $('i_x').textContent = s.x_oauth_enabled ? 'Enabled' : 'Disabled (handle entry only)';
   }
   $('setForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const body = { payment_links: $('s_pay').value };
+    const body = { payment_links: $('s_pay').value, throne_url: $('s_throne_url').value, throne_links: $('s_throne_links').value, unlock_price: $('s_unlock_price').value, payment_platform_name: $('s_platform').value, show_quick_unlock: $('s_show_quick_unlock').checked };
     INTS.forEach(k => { body[k] = $('s_' + k).value; });
     try {
       await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify(body) });

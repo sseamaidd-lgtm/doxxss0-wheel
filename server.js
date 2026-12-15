@@ -69,20 +69,26 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS x_account_handles (x_user_id TEXT NOT NULL, handle TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (x_user_id, handle))",
   "ALTER TABLE player_sessions ADD COLUMN IF NOT EXISTS via_x BOOLEAN NOT NULL DEFAULT FALSE",
   "CREATE TABLE IF NOT EXISTS share_cards (share_id TEXT PRIMARY KEY, png BYTEA NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())",
+  // v4: Throne payments, admin unlocks, double or nothing
+  "ALTER TABLE spins ADD COLUMN IF NOT EXISTS don_result TEXT",
+  "ALTER TABLE spins ADD COLUMN IF NOT EXISTS don_amount NUMERIC",
+  "ALTER TABLE spins ADD COLUMN IF NOT EXISTS don_at TIMESTAMPTZ",
+  "CREATE TABLE IF NOT EXISTS spin_unlocks (id SERIAL PRIMARY KEY, handle TEXT NOT NULL, is_test BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT now())",
+  "CREATE INDEX IF NOT EXISTS spin_unlocks_handle_idx ON spin_unlocks(handle, created_at)",
 ];
 
 const SEED = [
   ['Lines', 'Type the line 30 times. One mistake and you start again.', 'lines', 'I am a paypig and I exist to serve @Doxxss0', 30, null, null, null, 10],
   ['Small tribute', 'Send a $10 tribute to @Doxxss0.', 'tribute', null, null, '$10', null, null, 10],
   ['Follow', 'Follow @Doxxss0 and turn on notifications.', 'x_action', null, null, null, 'follow', null, 10],
-  ['Public loss', 'Post on X: "I just lost on @Doxxss0\'s wheel" and tag @Doxxss0.', 'x_action', null, null, null, 'post', "I just lost on @Doxxss0's wheel", 10],
+  ['Public loss', 'Post on X: "i lost on @Doxxss0\'s wheel. pathetic little paypig." and tag @Doxxss0.', 'x_action', null, null, null, 'post', "i lost on @Doxxss0's wheel. pathetic little paypig.", 10],
   ['Thank you Sir', 'DM @Doxxss0 what you landed on and thank him.', 'x_action', null, null, null, 'dm', null, 10],
   ['Age tribute', 'Send as many dollars as your age.', 'tribute', null, null, 'As many dollars as your age', null, null, 5],
   ['Owned bio', 'Put "Owned by @Doxxss0" in your X bio for 24 hours.', 'x_action', null, null, null, 'bio', null, 5],
-  ['Gift card', 'Buy a $20 Amazon gift card and DM the code to @Doxxss0.', 'giftcard', null, null, '$20', null, null, 5],
+  ['Tribute $20', 'Send a $20 tribute to @Doxxss0. u lost, send it on fansend.', 'tribute', null, null, '$20', null, null, 5],
   ['Tribute', 'Send a $25 tribute to @Doxxss0.', 'tribute', null, null, '$25', null, null, 5],
   ['Hard lines', 'Type the line 100 times. One mistake and you start again.', 'lines', 'My wallet belongs to my Master', 100, null, null, null, 2],
-  ['Big gift card', 'Buy a $50 Amazon gift card and DM the code to @Doxxss0.', 'giftcard', null, null, '$50', null, null, 2],
+  ['Big tribute', 'Send a $50 tribute to @Doxxss0. u lost, send it on fansend.', 'tribute', null, null, '$50', null, null, 2],
   ['Double spin', 'Spin again and do both challenges.', 'double_spin', null, null, null, null, null, 2],
 ];
 
@@ -92,7 +98,7 @@ const SEED_V2 = [
   ['hard', 'Hard lines', 'Lines x75', 'Type the line 75 times. One mistake and you start again.', 'lines', 'I am a wallet, not a person', 75, null, null, null, 10],
   ['hard', 'Tribute', 'Tribute $40', 'Send a $40 tribute to @Doxxss0.', 'tribute', null, null, '$40', null, null, 10],
   ['hard', 'Paypig post', 'Post', 'Post on X: "I am a paypig for @Doxxss0" and tag him.', 'x_action', null, null, null, 'post', 'I am a paypig for @Doxxss0', 5],
-  ['hard', 'Gift card', '$35 card', 'Buy a $35 Amazon gift card and DM the code to @Doxxss0.', 'giftcard', null, null, '$35', null, null, 5],
+  ['hard', 'Tribute', 'Tribute $35', 'Send a $35 tribute to @Doxxss0. u lost, send it on fansend.', 'tribute', null, null, '$35', null, null, 5],
   ['hard', 'Wallet tribute', 'Wallet 10%', 'Tribute 10% of what is in your wallet right now. DM @Doxxss0 the proof.', 'tribute', null, null, '10% of your wallet', null, null, 5],
   ['hard', 'Thank Master', 'DM', 'DM @Doxxss0 and thank him for letting you spin the Hard wheel.', 'x_action', null, null, null, 'dm', null, 5],
   ['hard', 'Owned name', 'Name', 'Add "Dox\'s paypig" to your X display name for 24 hours.', 'x_action', null, null, null, 'bio', null, 5],
@@ -100,7 +106,7 @@ const SEED_V2 = [
   ['hard', 'Confession', 'Confess', 'Write a confession to Dox. Only Dox will read it.', 'confession', null, null, null, null, null, 2],
   ['ruin', 'Ruin lines', 'Lines x150', 'Type the line 150 times. One mistake and you start again.', 'lines', 'I am nothing without my Master Dox', 150, null, null, null, 10],
   ['ruin', 'Ruin tribute', '$100', 'Send a $100 tribute to @Doxxss0.', 'tribute', null, null, '$100', null, null, 5],
-  ['ruin', 'Big gift card', '$100 card', 'Buy a $100 Amazon gift card and DM the code to @Doxxss0.', 'giftcard', null, null, '$100', null, null, 5],
+  ['ruin', 'Big tribute', 'Tribute $100', 'Send a $100 tribute to @Doxxss0. u lost, send it on fansend.', 'tribute', null, null, '$100', null, null, 5],
   ['ruin', 'Public ruin', 'Post', 'Post on X: "Dox ruined me on his wheel" and tag @Doxxss0.', 'x_action', null, null, null, 'post', 'Dox ruined me on his wheel @Doxxss0', 5],
   ['ruin', 'Salary tribute', 'Tribute', 'Tribute as many dollars as your age, doubled. DM @Doxxss0.', 'tribute', null, null, 'Twice your age in dollars', null, null, 5],
   ['ruin', 'Owned forever', 'Bio', 'Put "Owned by @Doxxss0" in your X bio and keep it for 7 days.', 'x_action', null, null, null, 'bio', null, 5],
@@ -112,11 +118,12 @@ const SEED_V2 = [
 const SHORT_LABELS = {
   'Lines': 'Lines x30', 'Small tribute': 'Tribute $10', 'Follow': 'Follow', 'Public loss': 'Post', 'Thank you Sir': 'DM',
   'Age tribute': 'Age tribute', 'Owned bio': 'Bio', 'Gift card': 'Gift card', 'Tribute': 'Tribute $25', 'Hard lines': 'Lines x100',
-  'Big gift card': '$50 card', 'Double spin': 'Double',
+  'Big gift card': '$50 card', 'Tribute $20': 'Tribute $20', 'Big tribute': 'Tribute $50', 'Double spin': 'Double',
 };
 
 const DEFAULT_SETTINGS = {
   payment_links: '', spins_per_day: '1', spins_per_batch: '3', cooldown_minutes: '60',
+  throne_url: '', throne_links: '', unlock_price: '5', payment_platform_name: 'Throne', show_quick_unlock: '0',
 };
 
 async function migrate() {
@@ -148,11 +155,54 @@ async function migrate() {
     }
     await db.query("INSERT INTO settings(key, value) VALUES ('seed_v2_done','1') ON CONFLICT (key) DO NOTHING");
   }
+  // v4: Amazon gift card challenges become direct Throne tributes (same ids, same amounts). Runs once.
+  if (!(await getSetting('giftcards_to_throne_done', ''))) {
+    await convertGiftCards();
+    await db.query("INSERT INTO settings(key, value) VALUES ('giftcards_to_throne_done','1') ON CONFLICT (key) DO NOTHING");
+  }
+  await db.query("UPDATE challenges SET short_label = CASE WHEN amount_text IS NOT NULL AND amount_text ~ '^\\$[0-9]' THEN 'Tribute ' || amount_text ELSE 'Tribute' END WHERE short_label IS NULL AND type = 'tribute' AND wheel = 'soft'");
+  // v4: share card redesign (brand @Doxxss0 + labelled player) -> drop cached cards once
+  if (!(await getSetting('card_v4_done', ''))) {
+    await db.query('DELETE FROM share_cards');
+    await db.query("INSERT INTO settings(key, value) VALUES ('card_v4_done','1') ON CONFLICT (key) DO NOTHING");
+  }
+  // v4: tribute descriptions naming Throne -> platform-neutral fansend wording (ids unchanged)
+  await db.query("UPDATE challenges SET description = replace(description, ' on Throne.', '. u lost, send it on fansend.'), updated_at=now() WHERE type IN ('tribute','giftcard') AND description LIKE '% on Throne.'");
   // v3: share cards no longer show rank / wheel name -> drop cached card images once so they are redrawn
   if (!(await getSetting('card_v3_done', ''))) {
     await db.query('DELETE FROM share_cards');
     await db.query("INSERT INTO settings(key, value) VALUES ('card_v3_done','1') ON CONFLICT (key) DO NOTHING");
   }
+}
+
+// Convert gift card challenges into Throne tributes with the same amount. Returns the changed rows (old -> new).
+async function convertGiftCards() {
+  const r = await db.query("SELECT id, wheel, title, short_label, description, type, amount_text FROM challenges WHERE type = 'giftcard' OR description ILIKE '%gift card%' OR title ILIKE '%gift card%' ORDER BY id");
+  const out = [];
+  for (const c of r.rows) {
+    const amt = parseAmount(c.amount_text) ?? parseAmount(c.description);
+    const big = /big/i.test(c.title || '');
+    const title = big ? 'Big tribute' : (amt != null ? 'Tribute $' + fmtAmount(amt) : 'Tribute');
+    const short = amt != null ? 'Tribute $' + fmtAmount(amt) : 'Tribute';
+    const desc = amt != null ? 'Send a $' + fmtAmount(amt) + ' tribute to @Doxxss0. u lost, send it on fansend.' : 'Send a tribute to @Doxxss0. u lost, send it on fansend.';
+    await db.query("UPDATE challenges SET title=$2, short_label=$3, description=$4, type='tribute', amount_text=COALESCE(amount_text, $5), updated_at=now() WHERE id=$1",
+      [c.id, title, short.slice(0, 16), desc, amt != null ? '$' + fmtAmount(amt) : null]);
+    out.push({ id: c.id, wheel: c.wheel, old: { title: c.title, short_label: c.short_label, description: c.description, type: c.type }, new: { title, short_label: short.slice(0, 16), description: desc, type: 'tribute' } });
+  }
+  return out;
+}
+
+// Amount helpers
+function parseAmount(text) {
+  if (text == null) return null;
+  const m = String(text).match(/\$\s*(\d+(?:\.\d{1,2})?)/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+function fmtAmount(n) {
+  const x = Number(n);
+  return Number.isInteger(x) ? String(x) : x.toFixed(2);
 }
 
 async function getSetting(key, def) {
@@ -236,6 +286,79 @@ async function actingHandle(req) {
   return normHandle(b.handle || req.query.handle);
 }
 
+// ---------------- Throne (v4) ----------------
+function cleanThroneUrl(v) {
+  let s = String(v ?? '').trim();
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+  let u;
+  try { u = new URL(s); } catch (e) { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(u.hostname)) return null; // any https site: fansend, Throne, ...
+  u.protocol = 'https:';
+  return u.toString().replace(/\/$/, '');
+}
+// throne_links setting: one mapping per line, "<amount> = <throne item url>" (also accepts JSON {"10": "..."}).
+function parseThroneLinks(text) {
+  const out = {};
+  const s = String(text || '').trim();
+  if (!s) return out;
+  if (s.startsWith('{')) {
+    try { const j = JSON.parse(s); for (const [k, v] of Object.entries(j)) { const a = Number(String(k).replace(/[^\d.]/g, '')); const u = cleanThroneUrl(v); if (a > 0 && u) out[fmtAmount(a)] = u; } return out; } catch (e) { /* fall through to lines */ }
+  }
+  for (const line of s.split(/\r?\n/)) {
+    const m = line.match(/^\s*\$?\s*(\d+(?:\.\d{1,2})?)\s*(?:=|:|\s)\s*(\S+)\s*$/);
+    if (!m) continue;
+    const u = cleanThroneUrl(m[2]);
+    if (u) out[fmtAmount(Number(m[1]))] = u;
+  }
+  return out;
+}
+async function throneConfig() {
+  const page = cleanThroneUrl(await getSetting('throne_url', '')) || '';
+  const links = parseThroneLinks(await getSetting('throne_links', ''));
+  let price = Number(await getSetting('unlock_price', '5'));
+  if (!(price > 0)) price = 5;
+  const platform = (await getSetting('payment_platform_name', 'Throne')).trim() || 'Throne';
+  const showQuick = (await getSetting('show_quick_unlock', '0')) === '1';
+  return { page, links, unlock_price: price, platform, show_quick_unlock: showQuick };
+}
+// Link for an amount: the mapped item link, else the Throne page, else null. Unknown amount -> Throne page.
+function throneLinkFor(cfg, amount) {
+  if (amount != null && cfg.links[fmtAmount(amount)]) return cfg.links[fmtAmount(amount)];
+  return cfg.page || null;
+}
+function isTributeType(t) { return t === 'tribute' || t === 'giftcard'; }
+
+// Tribute info for a spin result (amount, Throne link, double-or-nothing state)
+async function tributeInfo(spin) {
+  if (!spin || !isTributeType(spin.challenge_type)) return null;
+  const cfg = await throneConfig();
+  const ch = spin.challenge_id ? (await db.query('SELECT amount_text FROM challenges WHERE id=$1', [spin.challenge_id])).rows[0] : null;
+  const amountText = (ch && ch.amount_text) || null;
+  const base = parseAmount(amountText);
+  const don = spin.don_result || null;
+  let amount = base, label;
+  if (don === 'doubled') {
+    amount = spin.don_amount != null ? Number(spin.don_amount) : (base != null ? base * 2 : null);
+    label = amount != null ? '$' + fmtAmount(amount) : 'Double';
+  } else if (don === 'wiped') {
+    amount = 0; label = '$0';
+  } else {
+    label = base != null ? '$' + fmtAmount(base) : (amountText || '');
+  }
+  return {
+    spin_id: spin.id, base_amount: base, amount, amount_label: label, amount_text: amountText,
+    throne_url: don === 'wiped' ? null : throneLinkFor(cfg, amount),
+    throne_configured: !!(cfg.page || Object.keys(cfg.links).length), platform: cfg.platform,
+    don_available: !don, don_result: don,
+  };
+}
+async function unlockInfo() {
+  const cfg = await throneConfig();
+  return { unlock_price: cfg.unlock_price, unlock_price_label: '$' + fmtAmount(cfg.unlock_price), unlock_throne_url: throneLinkFor(cfg, cfg.unlock_price), platform: cfg.platform, show_quick_unlock: cfg.show_quick_unlock };
+}
+
 // ---------------- Status ----------------
 async function limitSettings() {
   let n = await getInt('spins_per_batch'); if (!(n >= 1)) n = 3; n = Math.min(50, n);
@@ -263,11 +386,15 @@ async function spinStatus(h) {
   }
   const r = await db.query(
     "SELECT extract(epoch from created_at) * 1000 AS t, extract(epoch from now()) * 1000 AS now_ms FROM spins WHERE handle = ANY($1::text[]) AND paid_with NOT IN ('bonus', 'test') AND is_bonus = FALSE AND is_test = FALSE ORDER BY created_at ASC, id ASC", [handles]);
-  const now = r.rows.length ? Number(r.rows[0].now_ms) : Date.now();
+  const now = r.rows.length ? Number(r.rows[0].now_ms) : Number((await db.query('SELECT extract(epoch from now()) * 1000 AS now_ms')).rows[0].now_ms);
+  // v4: an admin "Unlock" resets the batch: counted spins before the latest unlock of this account are ignored.
+  const un = await db.query('SELECT extract(epoch from max(created_at)) * 1000 AS t FROM spin_unlocks WHERE handle = ANY($1::text[])', [handles]);
+  const unlockedAt = un.rows[0] && un.rows[0].t != null ? Number(un.rows[0].t) : null;
   const cd = M * 60e3;
   let count = 0, nth = null; // spins in the current batch, time of its Nth spin
   for (const row of r.rows) {
     const t = Number(row.t);
+    if (unlockedAt != null && t <= unlockedAt) continue;
     if (count >= N) {
       if (t >= nth + cd) { count = 1; nth = null; } // cooldown over: this spin starts a new batch
       // else: a spin during the cooldown (should not happen); it does not move the cooldown start
@@ -285,7 +412,7 @@ async function spinStatus(h) {
   if (p && p.is_test) { left = 999; nextAt = null; retryMin = null; }
   const last = await db.query('SELECT id, challenge_type, bonus_used FROM spins WHERE handle=$1 ORDER BY id DESC LIMIT 1', [h]);
   const bonusAvailable = last.rows.length > 0 && last.rows[0].challenge_type === 'double_spin' && !last.rows[0].bonus_used;
-  return { spins_left: left, next_spin_at: nextAt, retry_minutes: retryMin, spins_per_batch: N, cooldown_minutes: M, bonus_available: bonusAvailable, bonus_spin_id: bonusAvailable ? last.rows[0].id : null };
+  return { spins_left: left, next_spin_at: nextAt, retry_minutes: retryMin, spins_per_batch: N, cooldown_minutes: M, bonus_available: bonusAvailable, bonus_spin_id: bonusAvailable ? last.rows[0].id : null, ...(await unlockInfo()) };
 }
 
 async function profile(h) {
@@ -330,8 +457,9 @@ function cardSvg({ handle, title, headline }) {
     '<rect x="560" y="138" width="80" height="3" fill="#c8102e"/>' +
     '<text x="600" y="222" text-anchor="middle" font-family="Inter" font-weight="500" font-size="34" fill="#c9ccd4">' + escXml(headline) + '</text>' +
     titleSvg +
-    '<text x="600" y="540" text-anchor="middle" font-family="Inter" font-weight="600" font-size="30" fill="#F4F5F7">@' + escXml(handle) + '</text>' +
-    '<text x="600" y="580" text-anchor="middle" font-family="Inter" font-weight="500" font-size="22" letter-spacing="3" fill="#9499A6">SPIN THE WHEEL  ·  @DOXXSS0</text>' +
+    '<text x="600" y="528" text-anchor="middle" font-family="Inter" font-weight="700" font-size="40" fill="#F4F5F7">@Doxxss0</text>' +
+    '<text x="600" y="566" text-anchor="middle" font-family="Inter" font-weight="500" font-size="22" letter-spacing="2" fill="#9499A6">PLAYER: @' + escXml(handle) + '</text>' +
+    '<text x="600" y="596" text-anchor="middle" font-family="Inter" font-weight="500" font-size="18" letter-spacing="3" fill="#9499A6">SPIN THE WHEEL</text>' +
     '</svg>';
 }
 function renderPng(svg) {
@@ -478,9 +606,10 @@ app.post('/api/spin', wrap(async (req, res) => {
   if (isBonus) await db.query('UPDATE spins SET bonus_used=TRUE WHERE id=$1', [bonusFrom]);
   if (!p.is_test) tgNotify('Spin: @' + h + ' -> ' + picked.title);
   const after = await spinStatus(h);
+  const tribute = await tributeInfo({ id: ins.rows[0].id, challenge_id: picked.id, challenge_type: picked.type, don_result: null });
   res.json({
     spin_id: ins.rows[0].id, index: idx, challenge: picked, is_bonus: isBonus, paid_with: paidWith,
-    share_id: shareId,
+    share_id: shareId, tribute,
     ...after, profile: await profile(h),
   });
 }));
@@ -502,6 +631,37 @@ app.post('/api/spin/:id/complete', wrap(async (req, res) => {
     if (p && !p.is_test) tgNotify('Challenge done: @' + h + ' -> ' + spin.challenge_title);
   }
   res.json({ ok: true, profile: await profile(h) });
+}));
+
+// Double or nothing (v4): one 50/50 flip per tribute result, decided and stored server-side.
+app.post('/api/spin/:id/double', wrap(async (req, res) => {
+  const h = await actingHandle(req);
+  if (!h) return res.status(401).json({ error: 'Please enter again.' });
+  const spin = await loadSpin(parseInt(req.params.id, 10), h);
+  if (!spin) return res.status(404).json({ error: 'Spin not found' });
+  if (!isTributeType(spin.challenge_type)) return res.status(400).json({ error: 'Double or nothing is only for tribute results.' });
+  let already = !!spin.don_result;
+  if (!already) {
+    const ch = spin.challenge_id ? (await db.query('SELECT amount_text FROM challenges WHERE id=$1', [spin.challenge_id])).rows[0] : null;
+    const base = parseAmount(ch && ch.amount_text);
+    const win = crypto.randomInt(0, 2) === 0; // true: tribute doubles; false: wiped
+    const result = win ? 'doubled' : 'wiped';
+    const amt = win ? (base != null ? base * 2 : null) : 0;
+    // Atomic: only the first call sets the result; later calls (refresh, repeated requests) read the stored one.
+    const u = await db.query('UPDATE spins SET don_result=$2, don_amount=$3, don_at=now() WHERE id=$1 AND don_result IS NULL RETURNING id', [spin.id, result, amt]);
+    already = !u.rows.length;
+  }
+  const fresh = await loadSpin(spin.id, h);
+  res.json({ ok: true, already_played: already, tribute: await tributeInfo(fresh) });
+}));
+
+// Tribute state of a spin (used to restore the result after a reload)
+app.get('/api/spin/:id/tribute', wrap(async (req, res) => {
+  const h = await actingHandle(req);
+  if (!h) return res.status(401).json({ error: 'Please enter again.' });
+  const spin = await loadSpin(parseInt(req.params.id, 10), h);
+  if (!spin) return res.status(404).json({ error: 'Spin not found' });
+  res.json({ tribute: await tributeInfo(spin) });
 }));
 
 // Confession: from a confession spin
@@ -538,7 +698,7 @@ app.get('/c/:id', wrap(async (req, res) => {
   const base = baseUrl(req);
   const html = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
   const meta = '<meta property="og:title" content="' + escXml(d.headline + ': ' + d.title) + '">' +
-    '<meta property="og:description" content="@' + escXml(d.handle) + ' · Spin Dox\'s wheel">' +
+    '<meta property="og:description" content="Player @' + escXml(d.handle) + ' · @Doxxss0\'s wheel">' +
     '<meta property="og:image" content="' + base + '/card/' + id + '.png">' +
     '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">' +
     '<meta name="twitter:card" content="summary_large_image">' +
@@ -564,7 +724,7 @@ async function linkXAccount(xid, h) {
     } else if (!byHandle) {
       // The X account changed its handle: move the player (and their spin history) to the new handle.
       await db.query('UPDATE players SET handle=$2 WHERE handle=$1', [prev.handle, h]);
-      for (const t of ['spins', 'confessions', 'coin_ledger', 'player_sessions']) await db.query('UPDATE ' + t + ' SET handle=$2 WHERE handle=$1', [prev.handle, h]);
+      for (const t of ['spins', 'confessions', 'coin_ledger', 'player_sessions', 'spin_unlocks']) await db.query('UPDATE ' + t + ' SET handle=$2 WHERE handle=$1', [prev.handle, h]);
       await db.query('INSERT INTO x_account_handles(x_user_id, handle) VALUES ($1,$2) ON CONFLICT DO NOTHING', [xid, prev.handle]);
       target = h;
     } else if (byHandle.is_test || (byHandle.x_user_id && byHandle.x_user_id !== xid)) {
@@ -759,6 +919,11 @@ const SETTING_RANGES = { spins_per_batch: [1, 50, 'Spins per batch'], cooldown_m
 async function allSettings() {
   const out = { payment_links: await getSetting('payment_links', '') };
   for (const k of SETTING_INTS) out[k] = await getInt(k);
+  out.throne_url = await getSetting('throne_url', '');
+  out.throne_links = await getSetting('throne_links', '');
+  out.unlock_price = Number(await getSetting('unlock_price', '5')) || 5;
+  out.payment_platform_name = (await getSetting('payment_platform_name', 'Throne')).trim() || 'Throne';
+  out.show_quick_unlock = (await getSetting('show_quick_unlock', '0')) === '1';
   return out;
 }
 app.get('/api/admin/settings', requireAdmin, wrap(async (req, res) => {
@@ -767,6 +932,36 @@ app.get('/api/admin/settings', requireAdmin, wrap(async (req, res) => {
 app.put('/api/admin/settings', requireAdmin, wrap(async (req, res) => {
   const b = req.body || {};
   if (b.payment_links !== undefined) await setSetting('payment_links', String(b.payment_links).slice(0, 4000));
+  if (b.throne_url !== undefined) {
+    const u = cleanThroneUrl(b.throne_url);
+    if (u === null) return res.status(400).json({ error: 'Tribute page URL must be a valid https link, e.g. https://www.fansend.co/yourname' });
+    await setSetting('throne_url', u);
+  }
+  if (b.throne_links !== undefined) {
+    const raw = String(b.throne_links).slice(0, 8000);
+    const bad = [];
+    if (!raw.trim().startsWith('{')) {
+      for (const line of raw.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        const m = line.match(/^\s*\$?\s*(\d+(?:\.\d{1,2})?)\s*(?:=|:|\s)\s*(\S+)\s*$/);
+        if (!m || !cleanThroneUrl(m[2])) bad.push(line.trim().slice(0, 80));
+      }
+    }
+    if (bad.length) return res.status(400).json({ error: 'Item links: use one line per amount, like "10 = https://www.fansend.co/yourname/..." Invalid: ' + bad.join(' | ') });
+    // normalise to "amount = url" lines
+    const map = parseThroneLinks(raw);
+    await setSetting('throne_links', Object.keys(map).sort((a, c) => Number(a) - Number(c)).map(k => k + ' = ' + map[k]).join('\n'));
+  }
+  if (b.payment_platform_name !== undefined) {
+    const n = String(b.payment_platform_name).trim().slice(0, 30);
+    await setSetting('payment_platform_name', n || 'Throne');
+  }
+  if (b.show_quick_unlock !== undefined) await setSetting('show_quick_unlock', (b.show_quick_unlock === true || b.show_quick_unlock === '1' || b.show_quick_unlock === 'true' || b.show_quick_unlock === 'on') ? '1' : '0');
+  if (b.unlock_price !== undefined && b.unlock_price !== '') {
+    const v = String(b.unlock_price).trim().replace(/^\$/, '');
+    if (!/^\d+(\.\d{1,2})?$/.test(v) || Number(v) <= 0 || Number(v) > 10000) return res.status(400).json({ error: 'Quick unlock price must be a positive amount in USD (e.g. 5)' });
+    await setSetting('unlock_price', fmtAmount(Number(v)));
+  }
   for (const k of SETTING_INTS) {
     if (b[k] === undefined || b[k] === '') continue;
     const n = parseInt(b[k], 10);
@@ -790,6 +985,7 @@ async function deletePlayer(h) {
   const a = await db.query('DELETE FROM spins WHERE handle=$1', [h]);
   await db.query('DELETE FROM confessions WHERE handle=$1', [h]);
   await db.query('DELETE FROM coin_ledger WHERE handle=$1', [h]);
+  await db.query('DELETE FROM spin_unlocks WHERE handle=$1', [h]);
   await db.query('DELETE FROM player_sessions WHERE handle=$1', [h]);
   await db.query('DELETE FROM settings WHERE key=$1', ['test_force_' + h]);
   const b = await db.query('DELETE FROM players WHERE handle=$1', [h]);
@@ -800,9 +996,27 @@ app.delete('/api/admin/players/:handle', requireAdmin, wrap(async (req, res) => 
   if (!h) return res.status(400).json({ error: 'Invalid handle' });
   res.json({ ok: true, ...(await deletePlayer(h)) });
 }));
+// v4: admin unlock. Resets the player's current batch so they get a fresh N spins right away.
+app.post('/api/admin/players/:handle/unlock', requireAdmin, wrap(async (req, res) => {
+  const h = normHandle(req.params.handle);
+  const p = h && await getPlayer(h);
+  if (!p) return res.status(404).json({ error: 'Player not found' });
+  await db.query('INSERT INTO spin_unlocks(handle, is_test) VALUES ($1, $2)', [h, p.is_test]);
+  const st = await spinStatus(h);
+  res.json({ ok: true, handle: '@' + h, spins_left: p.is_test ? st.spins_per_batch : st.spins_left, status: st });
+}));
+
 app.get('/api/admin/spins', requireAdmin, wrap(async (req, res) => {
-  const r = await db.query('SELECT id, handle, telegram, challenge_title, challenge_type, wheel, paid_with, is_bonus, completed, is_test, share_id, created_at FROM spins ORDER BY id DESC LIMIT 500');
-  res.json({ spins: r.rows });
+  const r = await db.query('SELECT id, handle, telegram, challenge_title, challenge_type, wheel, paid_with, is_bonus, completed, is_test, share_id, don_result, don_amount, created_at FROM spins ORDER BY id DESC LIMIT 500');
+  const u = await db.query("SELECT id, handle, is_test, created_at FROM spin_unlocks ORDER BY id DESC LIMIT 500");
+  const rows = r.rows.concat(u.rows.map(x => ({ id: 'U' + x.id, handle: x.handle, challenge_title: 'Admin unlock', challenge_type: 'unlock', wheel: 'soft', paid_with: 'unlock', is_bonus: false, completed: true, is_test: x.is_test, share_id: null, don_result: null, created_at: x.created_at, event: 'unlock' })));
+  rows.sort((a, b) => new Date(b.created_at) - new Date(a.created_at) || String(b.id).localeCompare(String(a.id)));
+  res.json({ spins: rows.slice(0, 500) });
+}));
+
+// v4: convert any remaining gift card challenges (admin)
+app.post('/api/admin/convert-giftcards', requireAdmin, wrap(async (req, res) => {
+  res.json({ ok: true, changed: await convertGiftCards() });
 }));
 app.get('/api/admin/confessions', requireAdmin, wrap(async (req, res) => {
   const r = await db.query('SELECT * FROM confessions ORDER BY id DESC LIMIT 500');
